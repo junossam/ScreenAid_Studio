@@ -91,7 +91,7 @@ class ServiceContainer:
             toolbar_y=settings.drawing.toolbar_y,
             shortcut_keys=settings.drawing_shortcuts.keys if settings.drawing_shortcuts.enabled else {},
         )
-        text_input = TextInputService(bus=event_bus)
+        text_input = TextInputService(bus=event_bus, settings=settings.text_tool)
         toolbar_position_store = ToolbarPositionStore(bus=event_bus, settings_manager=settings_manager)
         startup = StartupManager(base_dir / "main.py")
         settings_window = SettingsWindowManager(

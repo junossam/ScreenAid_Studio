@@ -63,6 +63,8 @@ DRAWING_TOOL_OPTIONS = (
 LINE_STYLE_OPTIONS = ("solid", "dash", "dot", "dashdot")
 ERASER_MODE_OPTIONS = ("object", "pixel")
 STORAGE_MODE_OPTIONS = ("portable", "appdata")
+# Same presets as the text menu's A- / A+ (ui.text_input.TEXT_SIZES).
+TEXT_SIZE_OPTIONS = (16, 20, 24, 32, 40, 56, 72, 96)
 
 
 def add_translated_items(combo: QComboBox, prefix: str, values: tuple[str, ...]) -> None:

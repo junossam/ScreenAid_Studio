@@ -227,9 +227,29 @@ class CursorLensSettings:
 class SpotlightSettings:
     enabled: bool
     radius: int
-    dim_opacity: int
+    # How dark the screen gets around the bright circle, 0-100 %.
+    dim_percent: int
+    # How much of the circle's edge fades into the shade, 0-100 %.
+    softness: int
     border_color: str
     border_width: int
+
+    @property
+    def dim_opacity(self) -> int:
+        return round(self.dim_percent * 255 / 100)
+
+
+TEXT_BUBBLE_OPTIONS = ("", "rounded", "oval", "cloud")
+
+
+@dataclass(frozen=True)
+class TextToolSettings:
+    color: str
+    font_size: int
+    bubble: str
+    # Keep the last color/size/bubble chosen in the text menu for the next
+    # text, instead of going back to the defaults above every time.
+    remember_last: bool
 
 
 @dataclass(frozen=True)
@@ -254,6 +274,7 @@ class Settings:
     live_zoom: LiveZoomSettings
     cursor_lens: CursorLensSettings
     spotlight: SpotlightSettings
+    text_tool: TextToolSettings
 
     @classmethod
     def load(cls, path: Path) -> "Settings":
@@ -466,8 +487,20 @@ class Settings:
             spotlight=SpotlightSettings(
                 enabled=parser.getboolean("spotlight", "enabled", fallback=True),
                 radius=min(600, max(40, parser.getint("spotlight", "radius", fallback=150))),
-                dim_opacity=min(255, max(0, parser.getint("spotlight", "dim_opacity", fallback=90))),
+                dim_percent=min(100, max(0, parser.getint("spotlight", "dim_percent", fallback=35))),
+                softness=min(100, max(0, parser.getint("spotlight", "softness", fallback=18))),
                 border_color=parser.get("spotlight", "border_color", fallback="#ffffff"),
                 border_width=min(20, max(0, parser.getint("spotlight", "border_width", fallback=0))),
             ),
+            text_tool=TextToolSettings(
+                color=parser.get("text_tool", "color", fallback="#ff3b30").strip() or "#ff3b30",
+                font_size=min(160, max(12, parser.getint("text_tool", "font_size", fallback=32))),
+                bubble=_choice(parser.get("text_tool", "bubble", fallback=""), TEXT_BUBBLE_OPTIONS, ""),
+                remember_last=parser.getboolean("text_tool", "remember_last", fallback=True),
+            ),
         )
+
+
+def _choice(value: str, options: tuple[str, ...], fallback: str) -> str:
+    value = value.strip()
+    return value if value in options else fallback

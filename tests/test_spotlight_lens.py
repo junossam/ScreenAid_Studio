@@ -26,7 +26,7 @@ def _lens_settings(**overrides) -> CursorLensSettings:
 
 
 def _spotlight_settings(**overrides) -> SpotlightSettings:
-    values = dict(enabled=True, radius=100, dim_opacity=90, border_color="#ffffff", border_width=0)
+    values = dict(enabled=True, radius=100, dim_percent=40, softness=18, border_color="#ffffff", border_width=0)
     values.update(overrides)
     return SpotlightSettings(**values)
 
@@ -87,13 +87,21 @@ class CursorCircleWindowTests(unittest.TestCase):
         self.assertEqual(image.pixelColor(150, 150).alpha(), 255)
 
     def test_spotlight_darkens_outside_and_keeps_center_bright(self) -> None:
-        image = _render(CursorCircleWindow(_spotlight_settings(radius=50, dim_opacity=90), magnify=False))
-        self.assertEqual(image.pixelColor(10, 10).alpha(), 90)
+        image = _render(CursorCircleWindow(_spotlight_settings(radius=50, dim_percent=40), magnify=False))
+        self.assertEqual(image.pixelColor(10, 10).alpha(), round(40 * 255 / 100))
         self.assertEqual(image.pixelColor(150, 150).alpha(), 0)
         self.assertEqual(image.pixelColor(150, 115).alpha(), 0)
 
+    def test_spotlight_softness_controls_the_edge(self) -> None:
+        hard = _render(CursorCircleWindow(_spotlight_settings(radius=50, dim_percent=40, softness=0), magnify=False))
+        soft = _render(CursorCircleWindow(_spotlight_settings(radius=50, dim_percent=40, softness=60), magnify=False))
+        # 40 px from the center: still fully bright with a hard edge, already
+        # shading in with a soft one.
+        self.assertEqual(hard.pixelColor(190, 150).alpha(), 0)
+        self.assertGreater(soft.pixelColor(190, 150).alpha(), 0)
+
     def test_spotlight_with_zero_dim_paints_nothing(self) -> None:
-        image = _render(CursorCircleWindow(_spotlight_settings(dim_opacity=0), magnify=False))
+        image = _render(CursorCircleWindow(_spotlight_settings(dim_percent=0), magnify=False))
         self.assertEqual(image.pixelColor(10, 10).alpha(), 0)
 
 
@@ -104,7 +112,11 @@ class SpotlightWiringTests(unittest.TestCase):
         self.assertEqual(settings.cursor_lens.scale, 2.0)
         self.assertEqual(settings.cursor_lens.radius, 140)
         self.assertTrue(settings.spotlight.enabled)
-        self.assertEqual(settings.spotlight.dim_opacity, 90)
+        self.assertEqual(settings.spotlight.dim_percent, 35)
+        self.assertEqual(settings.spotlight.softness, 18)
+        self.assertEqual(settings.text_tool.font_size, 32)
+        self.assertEqual(settings.text_tool.bubble, "")
+        self.assertTrue(settings.text_tool.remember_last)
         self.assertEqual(settings.command_mode.keys["toggle_cursor_lens"], "H")
         self.assertEqual(settings.command_mode.keys["toggle_spotlight"], "U")
 

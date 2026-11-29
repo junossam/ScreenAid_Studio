@@ -43,9 +43,6 @@ class CursorCircleWindow(QWidget):
     MIN_RADIUS = 40
     MAX_RADIUS = 600
     RADIUS_STEP = 20
-    # Fraction of the spotlight radius over which the shade fades in, so the
-    # bright circle has a soft edge instead of a hard cut.
-    SPOTLIGHT_FEATHER = 0.18
 
     def __init__(self, settings: CursorLensSettings | SpotlightSettings, magnify: bool) -> None:
         super().__init__()
@@ -114,7 +111,10 @@ class CursorCircleWindow(QWidget):
         radius = float(self.radius)
         gradient = QRadialGradient(self._cursor, radius)
         gradient.setColorAt(0.0, QColor(0, 0, 0, 0))
-        gradient.setColorAt(1.0 - self.SPOTLIGHT_FEATHER, QColor(0, 0, 0, 0))
+        # The outer `softness` % of the radius fades into the shade, so the
+        # bright circle can have a soft edge instead of a hard cut.
+        softness = max(0, min(100, getattr(self.settings, "softness", 18))) / 100
+        gradient.setColorAt(max(0.0, min(0.999, 1.0 - softness)), QColor(0, 0, 0, 0))
         gradient.setColorAt(1.0, QColor(0, 0, 0, dim))
         # Pad spread keeps the last stop (the full shade) beyond the radius.
         painter.fillRect(self.rect(), gradient)

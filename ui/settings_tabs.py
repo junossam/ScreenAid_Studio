@@ -14,13 +14,16 @@ from PySide6.QtWidgets import (
 )
 
 from core.localization import available_languages, tr
+from config.settings import TEXT_BUBBLE_OPTIONS
 from ui.color_field import ColorField
+from ui.percent_slider import PercentSlider
 from ui.settings_sections import (
     CAPTURE_MODE_OPTIONS,
     DRAWING_TOOL_OPTIONS,
     ERASER_MODE_OPTIONS,
     LINE_STYLE_OPTIONS,
     STORAGE_MODE_OPTIONS,
+    TEXT_SIZE_OPTIONS,
     add_translated_items,
 )
 
@@ -293,6 +296,16 @@ def build_windows_tab(dialog) -> QWidget:
     layout.addRow(tr("settings.live_zoom_dead_zone_scale"), dialog.live_zoom_dead_zone_scale)
     outer.addWidget(live_zoom_group)
 
+    outer.addStretch(1)
+    return widget
+
+
+def build_presentation_tab(dialog) -> QWidget:
+    """Settings for the cursor lens, the cursor spotlight and the drawing
+    text tool (text and speech bubbles)."""
+    widget = QWidget()
+    outer = QVBoxLayout(widget)
+
     cursor_lens_group = QGroupBox(tr("settings.tab.cursor_lens"))
     layout = QFormLayout(cursor_lens_group)
     dialog.cursor_lens_enabled = QCheckBox()
@@ -313,15 +326,33 @@ def build_windows_tab(dialog) -> QWidget:
     layout = QFormLayout(spotlight_group)
     dialog.spotlight_enabled = QCheckBox()
     dialog.spotlight_radius = dialog._spin(40, 600)
-    dialog.spotlight_dim_opacity = dialog._spin(0, 255)
+    dialog.spotlight_dim_percent = PercentSlider(0, 100)
+    dialog.spotlight_softness = PercentSlider(0, 100)
     dialog.spotlight_border_color = ColorField()
     dialog.spotlight_border_width = dialog._spin(0, 20)
     layout.addRow(tr("settings.enable_spotlight"), dialog.spotlight_enabled)
     layout.addRow(tr("settings.spotlight_radius"), dialog.spotlight_radius)
-    layout.addRow(tr("settings.spotlight_dim_opacity"), dialog.spotlight_dim_opacity)
+    layout.addRow(tr("settings.spotlight_dim_percent"), dialog.spotlight_dim_percent)
+    layout.addRow(tr("settings.spotlight_softness"), dialog.spotlight_softness)
     layout.addRow(tr("settings.spotlight_border_color"), dialog.spotlight_border_color)
     layout.addRow(tr("settings.spotlight_border_width"), dialog.spotlight_border_width)
     outer.addWidget(spotlight_group)
+
+    text_group = QGroupBox(tr("settings.tab.text_tool"))
+    layout = QFormLayout(text_group)
+    dialog.text_tool_color = ColorField()
+    dialog.text_tool_size = QComboBox()
+    for size in TEXT_SIZE_OPTIONS:
+        dialog.text_tool_size.addItem(f"{size}px", size)
+    dialog.text_tool_bubble = QComboBox()
+    for bubble in TEXT_BUBBLE_OPTIONS:
+        dialog.text_tool_bubble.addItem(tr(f"text.bubble.{bubble or 'none'}"), bubble)
+    dialog.text_tool_remember_last = QCheckBox()
+    layout.addRow(tr("settings.text_tool_color"), dialog.text_tool_color)
+    layout.addRow(tr("settings.text_tool_size"), dialog.text_tool_size)
+    layout.addRow(tr("settings.text_tool_bubble"), dialog.text_tool_bubble)
+    layout.addRow(tr("settings.text_tool_remember_last"), dialog.text_tool_remember_last)
+    outer.addWidget(text_group)
 
     outer.addStretch(1)
     return widget

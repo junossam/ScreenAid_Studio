@@ -6,6 +6,7 @@ from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QToolButton, QWidget
 
+from config.settings import TextToolSettings
 from core.event_bus import Event, EventBus, Subscription
 from core.localization import tr
 from core.service import Service
@@ -445,14 +446,21 @@ class TextInputService(Service):
     EXCLUSION_SOURCE = "drawing_text"
     TAIL_EXCLUSION_SOURCE = "drawing_text_tail"
 
-    def __init__(self, bus: EventBus) -> None:
+    def __init__(self, bus: EventBus, settings: TextToolSettings | None = None) -> None:
         self.bus = bus
+        self.settings = settings or TextToolSettings(
+            color=DEFAULT_TEXT_COLOR,
+            font_size=DEFAULT_TEXT_SIZE,
+            bubble=BUBBLE_NONE,
+            remember_last=True,
+        )
         self._box: TextInputBox | None = None
         self._coordinates = self._create_coordinate_mapper()
         self._color = DEFAULT_TEXT_COLOR
         self._font_size = DEFAULT_TEXT_SIZE
-        self._opacity = 255
         self._bubble = BUBBLE_NONE
+        self._apply_defaults()
+        self._opacity = 255
         self._tail: QPoint | None = None
         self._handle: TailHandle | None = None
         self._preview: Shape | None = None
@@ -481,7 +489,22 @@ class TextInputService(Service):
             self.bus.subscribe("drawing.tool.changed", self._tool_changed),
             self.bus.subscribe("drawing.mode.changed", self._mode_changed),
             self.bus.subscribe("app.pause.changed", self._pause_changed),
+            self.bus.subscribe("settings.saved", self._settings_saved),
         ]
+
+    def _apply_defaults(self) -> None:
+        """Start the next new text with the configured color, size and
+        bubble (settings tab), discarding anything remembered."""
+        color = QColor(self.settings.color)
+        self._color = color.name() if color.isValid() else DEFAULT_TEXT_COLOR
+        self._font_size = self.settings.font_size
+        self._bubble = self.settings.bubble if self.settings.bubble in BUBBLE_STYLES else BUBBLE_NONE
+
+    def _settings_saved(self, event: Event) -> None:
+        settings = getattr(event.payload.get("settings"), "text_tool", None)
+        if isinstance(settings, TextToolSettings):
+            self.settings = settings
+            self._apply_defaults()
 
     def stop(self) -> None:
         for subscription in self._subscriptions:
@@ -537,12 +560,14 @@ class TextInputService(Service):
         )
 
     def _remember_style(self, color: str, font_size: int) -> None:
-        self._color = color
-        self._font_size = font_size
+        if self.settings.remember_last:
+            self._color = color
+            self._font_size = font_size
         self._update_preview()
 
     def _bubble_changed(self, bubble: str) -> None:
-        self._bubble = bubble
+        if self.settings.remember_last:
+            self._bubble = bubble
         self._box_changed()
 
     def _box_changed(self) -> None:

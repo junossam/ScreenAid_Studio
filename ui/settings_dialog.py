@@ -32,6 +32,7 @@ from ui.settings_tabs import (
     build_drawing_tab,
     build_general_tab,
     build_overlay_click_tab,
+    build_presentation_tab,
     build_windows_tab,
 )
 from ui.settings_values import load_dialog_values, save_dialog_values
@@ -65,6 +66,7 @@ class SettingsDialog(QDialog):
             (build_overlay_click_tab(self), "settings.tab.overlay_click"),
             (build_capture_notification_tab(self), "settings.tab.capture_notification"),
             (build_drawing_tab(self), "settings.tab.drawing"),
+            (build_presentation_tab(self), "settings.tab.presentation"),
             (build_windows_tab(self), "settings.tab.windows"),
             (build_shortcuts_tab(self), "settings.tab.shortcuts"),
             (build_region_tab(self), "settings.tab.region"),

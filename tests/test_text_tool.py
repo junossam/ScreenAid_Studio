@@ -315,6 +315,72 @@ class TextInputServiceTests(unittest.TestCase):
         self.assertEqual(self._shapes(), [])
 
 
+class TextToolSettingsTests(unittest.TestCase):
+    def _service(self, **overrides):
+        from config.settings import TextToolSettings
+        from ui.text_input import TextInputService
+
+        values = dict(color="#0a84ff", font_size=56, bubble="oval", remember_last=True)
+        values.update(overrides)
+        bus = EventBus()
+        controller = DrawingController(_drawing_settings("text"), EraserSettings(mode="object", size=20), bus)
+        controller.start()
+        service = TextInputService(bus, TextToolSettings(**values))
+        service.start()
+        self.addCleanup(service.stop)
+        return bus, controller, service
+
+    @staticmethod
+    def _type_and_commit(bus, service, point: QPoint, text: str, change=None) -> None:
+        bus.publish("drawing.pointer.down", event=PointerEvent(point, 1))
+        if change is not None:
+            change(service._box)
+        service._box.editor.insertPlainText(text)
+        service._box.commit()
+
+    def test_new_text_starts_with_configured_defaults(self) -> None:
+        bus, controller, service = self._service()
+        self._type_and_commit(bus, service, QPoint(100, 100), "hi")
+        shape = list(controller.document.shapes())[0]
+        self.assertEqual(QColor(shape.stroke_color), QColor("#0a84ff"))
+        self.assertEqual(shape.font_size, 56)
+        self.assertEqual(shape.bubble, "oval")
+
+    def test_without_remember_last_each_text_goes_back_to_defaults(self) -> None:
+        bus, controller, service = self._service(remember_last=False)
+        self._type_and_commit(
+            bus, service, QPoint(100, 100), "changed", lambda box: (box.bar._color_buttons["#34c759"].click(), box.bar._bubble_buttons[""].click())
+        )
+        self._type_and_commit(bus, service, QPoint(100, 400), "default")
+        first, second = list(controller.document.shapes())
+        self.assertEqual(QColor(first.stroke_color), QColor("#34c759"))
+        self.assertEqual(first.bubble, "")
+        self.assertEqual(QColor(second.stroke_color), QColor("#0a84ff"))
+        self.assertEqual(second.bubble, "oval")
+
+    def test_with_remember_last_the_menu_choice_carries_over(self) -> None:
+        bus, controller, service = self._service(remember_last=True)
+        self._type_and_commit(
+            bus, service, QPoint(100, 100), "changed", lambda box: box.bar._color_buttons["#34c759"].click()
+        )
+        self._type_and_commit(bus, service, QPoint(100, 400), "again")
+        self.assertEqual(QColor(list(controller.document.shapes())[1].stroke_color), QColor("#34c759"))
+
+    def test_saving_settings_resets_the_defaults(self) -> None:
+        from types import SimpleNamespace
+
+        from config.settings import TextToolSettings
+
+        bus, controller, service = self._service()
+        bus.publish(
+            "settings.saved",
+            settings=SimpleNamespace(text_tool=TextToolSettings("#ffffff", 20, "cloud", True)),
+        )
+        self._type_and_commit(bus, service, QPoint(100, 100), "x")
+        shape = list(controller.document.shapes())[0]
+        self.assertEqual((QColor(shape.stroke_color), shape.font_size, shape.bubble), (QColor("#ffffff"), 20, "cloud"))
+
+
 class TextToolWiringTests(unittest.TestCase):
     def test_text_tool_is_on_the_toolbar_and_has_a_shortcut(self) -> None:
         from config.settings import DRAWING_SHORTCUT_DEFAULTS, Settings

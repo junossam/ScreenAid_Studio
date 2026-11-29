@@ -23,6 +23,7 @@ def load_dialog_values(dialog) -> None:
     _load_notification(dialog)
     _load_drawing(dialog)
     _load_windows(dialog)
+    _load_presentation(dialog)
     _load_region_and_keys(dialog)
 
 
@@ -33,6 +34,7 @@ def save_dialog_values(dialog, close: bool) -> None:
     _save_notification(dialog)
     _save_drawing(dialog)
     _save_windows(dialog)
+    _save_presentation(dialog)
     _save_region_and_keys(dialog)
     dialog._set("app", "language", dialog.language.currentData() or "ko")
     dialog._set("app", "start_minimized", dialog.start_minimized.isChecked())
@@ -154,6 +156,9 @@ def _load_windows(dialog) -> None:
     dialog.live_zoom_default_scale.setValue(dialog._float("live_zoom", "default_scale", 2.0))
     dialog.live_zoom_wheel_step.setValue(dialog._float("live_zoom", "wheel_step", 0.25))
     dialog.live_zoom_dead_zone_scale.setValue(dialog._float("live_zoom", "dead_zone_scale", 0.5))
+
+
+def _load_presentation(dialog) -> None:
     dialog.cursor_lens_enabled.setChecked(dialog._bool("cursor_lens", "enabled", True))
     dialog.cursor_lens_scale.setValue(dialog._float("cursor_lens", "scale", 2.0))
     dialog.cursor_lens_radius.setValue(dialog._int("cursor_lens", "radius", 140))
@@ -162,9 +167,38 @@ def _load_windows(dialog) -> None:
     dialog.cursor_lens_wheel_step.setValue(dialog._float("cursor_lens", "wheel_step", 0.25))
     dialog.spotlight_enabled.setChecked(dialog._bool("spotlight", "enabled", True))
     dialog.spotlight_radius.setValue(dialog._int("spotlight", "radius", 150))
-    dialog.spotlight_dim_opacity.setValue(dialog._int("spotlight", "dim_opacity", 90))
+    dialog.spotlight_dim_percent.setValue(dialog._int("spotlight", "dim_percent", 35))
+    dialog.spotlight_softness.setValue(dialog._int("spotlight", "softness", 18))
     dialog.spotlight_border_color.setText(dialog.parser.get("spotlight", "border_color", fallback="#ffffff"))
     dialog.spotlight_border_width.setValue(dialog._int("spotlight", "border_width", 0))
+    dialog.text_tool_color.setText(dialog.parser.get("text_tool", "color", fallback="#ff3b30"))
+    size = dialog._int("text_tool", "font_size", 32)
+    if dialog.text_tool_size.findData(size) < 0:
+        dialog.text_tool_size.addItem(f"{size}px", size)
+    dialog.text_tool_size.setCurrentIndex(dialog.text_tool_size.findData(size))
+    set_combo_data(dialog.text_tool_bubble, dialog.parser.get("text_tool", "bubble", fallback="").strip())
+    dialog.text_tool_remember_last.setChecked(dialog._bool("text_tool", "remember_last", True))
+
+
+def _save_presentation(dialog) -> None:
+    dialog._set("cursor_lens", "enabled", dialog.cursor_lens_enabled.isChecked())
+    dialog._set("cursor_lens", "scale", dialog.cursor_lens_scale.value())
+    dialog._set("cursor_lens", "radius", dialog.cursor_lens_radius.value())
+    dialog._set("cursor_lens", "border_color", dialog.cursor_lens_border_color.text().strip())
+    dialog._set("cursor_lens", "border_width", dialog.cursor_lens_border_width.value())
+    dialog._set("cursor_lens", "wheel_step", dialog.cursor_lens_wheel_step.value())
+    dialog._set("spotlight", "enabled", dialog.spotlight_enabled.isChecked())
+    dialog._set("spotlight", "radius", dialog.spotlight_radius.value())
+    dialog._set("spotlight", "dim_percent", dialog.spotlight_dim_percent.value())
+    dialog._set("spotlight", "softness", dialog.spotlight_softness.value())
+    dialog._set("spotlight", "border_color", dialog.spotlight_border_color.text().strip())
+    dialog._set("spotlight", "border_width", dialog.spotlight_border_width.value())
+    if dialog.parser.has_option("spotlight", "dim_opacity"):
+        dialog.parser.remove_option("spotlight", "dim_opacity")
+    dialog._set("text_tool", "color", dialog.text_tool_color.text().strip() or "#ff3b30")
+    dialog._set("text_tool", "font_size", dialog.text_tool_size.currentData() or 32)
+    dialog._set("text_tool", "bubble", dialog.text_tool_bubble.currentData() or "")
+    dialog._set("text_tool", "remember_last", dialog.text_tool_remember_last.isChecked())
 
 
 def _load_region_and_keys(dialog) -> None:
@@ -311,17 +345,6 @@ def _save_windows(dialog) -> None:
     dialog._set("live_zoom", "default_scale", dialog.live_zoom_default_scale.value())
     dialog._set("live_zoom", "wheel_step", dialog.live_zoom_wheel_step.value())
     dialog._set("live_zoom", "dead_zone_scale", dialog.live_zoom_dead_zone_scale.value())
-    dialog._set("cursor_lens", "enabled", dialog.cursor_lens_enabled.isChecked())
-    dialog._set("cursor_lens", "scale", dialog.cursor_lens_scale.value())
-    dialog._set("cursor_lens", "radius", dialog.cursor_lens_radius.value())
-    dialog._set("cursor_lens", "border_color", dialog.cursor_lens_border_color.text().strip())
-    dialog._set("cursor_lens", "border_width", dialog.cursor_lens_border_width.value())
-    dialog._set("cursor_lens", "wheel_step", dialog.cursor_lens_wheel_step.value())
-    dialog._set("spotlight", "enabled", dialog.spotlight_enabled.isChecked())
-    dialog._set("spotlight", "radius", dialog.spotlight_radius.value())
-    dialog._set("spotlight", "dim_opacity", dialog.spotlight_dim_opacity.value())
-    dialog._set("spotlight", "border_color", dialog.spotlight_border_color.text().strip())
-    dialog._set("spotlight", "border_width", dialog.spotlight_border_width.value())
 
 
 def _resolve_fps_range(dialog) -> tuple[int, int]:
