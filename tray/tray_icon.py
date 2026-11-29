@@ -68,6 +68,7 @@ class TrayIcon(Service):
         self._menu.addAction(self._action(tr("tray.toggle_drawing_mode"), CommandId.TOGGLE_DRAWING_MODE))
         self._menu.addAction(self._action(tr("tray.input_pass_through"), CommandId.DRAWING_PASS_THROUGH))
         self._menu.addAction(self._action(tr("tray.live_zoom_toggle"), CommandId.TOGGLE_LIVE_ZOOM))
+        self._menu.addAction(self._action(tr("tray.cursor_lens_toggle"), CommandId.TOGGLE_CURSOR_LENS))
         self._menu.addAction(self._action(tr("tray.spotlight_toggle"), CommandId.TOGGLE_SPOTLIGHT))
         self._menu.addAction(self._action(tr("tray.undo_drawing"), CommandId.UNDO_DRAWING))
         self._menu.addAction(self._action(tr("tray.redo_drawing"), CommandId.REDO_DRAWING))

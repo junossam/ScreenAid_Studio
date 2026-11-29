@@ -154,13 +154,17 @@ def _load_windows(dialog) -> None:
     dialog.live_zoom_default_scale.setValue(dialog._float("live_zoom", "default_scale", 2.0))
     dialog.live_zoom_wheel_step.setValue(dialog._float("live_zoom", "wheel_step", 0.25))
     dialog.live_zoom_dead_zone_scale.setValue(dialog._float("live_zoom", "dead_zone_scale", 0.5))
+    dialog.cursor_lens_enabled.setChecked(dialog._bool("cursor_lens", "enabled", True))
+    dialog.cursor_lens_scale.setValue(dialog._float("cursor_lens", "scale", 2.0))
+    dialog.cursor_lens_radius.setValue(dialog._int("cursor_lens", "radius", 140))
+    dialog.cursor_lens_border_color.setText(dialog.parser.get("cursor_lens", "border_color", fallback="#ffcc00"))
+    dialog.cursor_lens_border_width.setValue(dialog._int("cursor_lens", "border_width", 3))
+    dialog.cursor_lens_wheel_step.setValue(dialog._float("cursor_lens", "wheel_step", 0.25))
     dialog.spotlight_enabled.setChecked(dialog._bool("spotlight", "enabled", True))
-    dialog.spotlight_scale.setValue(dialog._float("spotlight", "scale", 2.0))
-    dialog.spotlight_radius.setValue(dialog._int("spotlight", "radius", 140))
-    dialog.spotlight_dim_opacity.setValue(dialog._int("spotlight", "dim_opacity", 120))
-    dialog.spotlight_border_color.setText(dialog.parser.get("spotlight", "border_color", fallback="#ffcc00"))
-    dialog.spotlight_border_width.setValue(dialog._int("spotlight", "border_width", 3))
-    dialog.spotlight_wheel_step.setValue(dialog._float("spotlight", "wheel_step", 0.25))
+    dialog.spotlight_radius.setValue(dialog._int("spotlight", "radius", 150))
+    dialog.spotlight_dim_opacity.setValue(dialog._int("spotlight", "dim_opacity", 90))
+    dialog.spotlight_border_color.setText(dialog.parser.get("spotlight", "border_color", fallback="#ffffff"))
+    dialog.spotlight_border_width.setValue(dialog._int("spotlight", "border_width", 0))
 
 
 def _load_region_and_keys(dialog) -> None:
@@ -307,13 +311,17 @@ def _save_windows(dialog) -> None:
     dialog._set("live_zoom", "default_scale", dialog.live_zoom_default_scale.value())
     dialog._set("live_zoom", "wheel_step", dialog.live_zoom_wheel_step.value())
     dialog._set("live_zoom", "dead_zone_scale", dialog.live_zoom_dead_zone_scale.value())
+    dialog._set("cursor_lens", "enabled", dialog.cursor_lens_enabled.isChecked())
+    dialog._set("cursor_lens", "scale", dialog.cursor_lens_scale.value())
+    dialog._set("cursor_lens", "radius", dialog.cursor_lens_radius.value())
+    dialog._set("cursor_lens", "border_color", dialog.cursor_lens_border_color.text().strip())
+    dialog._set("cursor_lens", "border_width", dialog.cursor_lens_border_width.value())
+    dialog._set("cursor_lens", "wheel_step", dialog.cursor_lens_wheel_step.value())
     dialog._set("spotlight", "enabled", dialog.spotlight_enabled.isChecked())
-    dialog._set("spotlight", "scale", dialog.spotlight_scale.value())
     dialog._set("spotlight", "radius", dialog.spotlight_radius.value())
     dialog._set("spotlight", "dim_opacity", dialog.spotlight_dim_opacity.value())
     dialog._set("spotlight", "border_color", dialog.spotlight_border_color.text().strip())
     dialog._set("spotlight", "border_width", dialog.spotlight_border_width.value())
-    dialog._set("spotlight", "wheel_step", dialog.spotlight_wheel_step.value())
 
 
 def _resolve_fps_range(dialog) -> tuple[int, int]:

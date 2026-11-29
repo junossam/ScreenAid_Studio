@@ -21,7 +21,8 @@ stage. Manual Windows results must be filled during release verification.
 | FR-PIN-003 | Draw styled independent annotations inside pinned windows with an unclipped draggable icon toolbar | `pinned.window`, `ui.annotation_toolbar`, `ui.tool_icons`, `ui.floating_tool_window`, `drawing.document`, `drawing.tools`, `drawing.renderer` | TC-PIN-003 | automated partial |
 | FR-PIN-004 | Export pinned-window annotations to clipboard or image file | `pinned.window` | TC-PIN-004 | automated partial |
 | FR-LIVE-001 | Open a selected live view region with a worker-backed queue-size-1 capture policy | `live_view.manager`, `live_view.window`, `live_view.worker` | TC-LIVE-001 | automated partial |
-| FR-ZOOM-003 | Magnify and highlight only the area around the cursor in a click-through round lens | `spotlight.window`, `spotlight.geometry`, `config.settings` | TC-SPOT-001 | automated partial |
+| FR-ZOOM-003 | Magnify only the area around the cursor in a click-through round lens | `spotlight.window`, `spotlight.geometry`, `config.settings` | TC-SPOT-001 | automated partial |
+| FR-ZOOM-004 | Highlight the cursor by slightly darkening the screen outside a bright circle | `spotlight.window`, `config.settings` | TC-SPOT-002 | automated partial |
 | FR-PAUSE-001 | Pause and resume assistive features without exiting | `core.app_controller`, `overlay.window`, `live_view.manager`, `tray.tray_icon`, `core.hotkeys` | TC-PAUSE-001 | automated partial |
 | FR-I18N-001 | Support Korean and English UI strings with file-based language extension | `core.localization`, `locales`, `ui.settings_dialog`, `tray.tray_icon`, `pinned.window`, `live_view.window`, `ui.drawing_toolbar`, `ui.annotation_toolbar` | TC-I18N-001 | automated partial |
 | FR-TRAY-001 | Dispatch commands from tray and configurable hotkeys | `tray.tray_icon`, `core.hotkeys`, `application.command_dispatcher`, `ui.settings_dialog` | TC-TRAY-001 | automated partial |

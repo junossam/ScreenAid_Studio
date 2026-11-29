@@ -28,4 +28,5 @@ class CommandId(StrEnum):
     LIVE_STOP_ALL = "live.stop_all"
     FULLSCREEN_MAGNIFIER = "magnifier.fullscreen"
     TOGGLE_LIVE_ZOOM = "live_zoom.toggle"
+    TOGGLE_CURSOR_LENS = "cursor_lens.toggle"
     TOGGLE_SPOTLIGHT = "spotlight.toggle"

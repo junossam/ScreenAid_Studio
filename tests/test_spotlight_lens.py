@@ -10,27 +10,34 @@ from PySide6.QtCore import QPointF
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
-from config.settings import Settings, SpotlightSettings
+from config.settings import CursorLensSettings, Settings, SpotlightSettings
 from spotlight.geometry import intersect_rect, lens_source_rect, lens_target_rect
-from spotlight.window import SpotlightLensWindow
+from spotlight.window import CursorCircleWindow
 
 
 ROOT = Path(__file__).resolve().parents[1]
 _APP = QApplication.instance() or QApplication([])
 
 
-def _settings(**overrides) -> SpotlightSettings:
-    values = dict(
-        enabled=True,
-        scale=2.0,
-        radius=100,
-        dim_opacity=120,
-        border_color="#ffcc00",
-        border_width=3,
-        wheel_step=0.25,
-    )
+def _lens_settings(**overrides) -> CursorLensSettings:
+    values = dict(enabled=True, scale=2.0, radius=100, border_color="#ffcc00", border_width=3, wheel_step=0.25)
+    values.update(overrides)
+    return CursorLensSettings(**values)
+
+
+def _spotlight_settings(**overrides) -> SpotlightSettings:
+    values = dict(enabled=True, radius=100, dim_opacity=90, border_color="#ffffff", border_width=0)
     values.update(overrides)
     return SpotlightSettings(**values)
+
+
+def _render(window: CursorCircleWindow) -> QImage:
+    window.resize(300, 300)
+    window._cursor = QPointF(150, 150)
+    image = QImage(300, 300, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(0)
+    window.render(image)
+    return image
 
 
 class SpotlightGeometryTests(unittest.TestCase):
@@ -56,44 +63,60 @@ class SpotlightGeometryTests(unittest.TestCase):
         self.assertIsNone(intersect_rect((-200, -200, 50, 50), (0, 0, 100, 100)))
 
 
-class SpotlightWindowTests(unittest.TestCase):
-    def test_scale_and_radius_are_clamped(self) -> None:
-        window = SpotlightLensWindow(_settings(scale=2.0, radius=100, wheel_step=1.0))
+class CursorCircleWindowTests(unittest.TestCase):
+    def test_lens_scale_and_radius_are_clamped(self) -> None:
+        window = CursorCircleWindow(_lens_settings(wheel_step=1.0), magnify=True)
         window.adjust_scale(100)
-        self.assertEqual(window.scale, SpotlightLensWindow.MAX_SCALE)
+        self.assertEqual(window.scale, CursorCircleWindow.MAX_SCALE)
         window.adjust_scale(-100)
-        self.assertEqual(window.scale, SpotlightLensWindow.MIN_SCALE)
+        self.assertEqual(window.scale, CursorCircleWindow.MIN_SCALE)
         window.adjust_radius(-100)
-        self.assertEqual(window.radius, SpotlightLensWindow.MIN_RADIUS)
+        self.assertEqual(window.radius, CursorCircleWindow.MIN_RADIUS)
         window.adjust_radius(100)
-        self.assertEqual(window.radius, SpotlightLensWindow.MAX_RADIUS)
+        self.assertEqual(window.radius, CursorCircleWindow.MAX_RADIUS)
 
-    def test_paint_dims_outside_and_keeps_lens_clear(self) -> None:
-        window = SpotlightLensWindow(_settings(radius=50, dim_opacity=200, border_width=0))
-        window.resize(300, 300)
-        window._cursor = QPointF(150, 150)
-        image = QImage(300, 300, QImage.Format.Format_ARGB32_Premultiplied)
-        image.fill(0)
-        window.render(image)
-        self.assertEqual(image.pixelColor(10, 10).alpha(), 200)
-        # Inside the lens nothing was grabbed, so it is painted opaque black.
+    def test_spotlight_never_magnifies(self) -> None:
+        window = CursorCircleWindow(_spotlight_settings(), magnify=False)
+        window.adjust_scale(4)
+        self.assertEqual(window.scale, 1.0)
+
+    def test_lens_leaves_outside_untouched(self) -> None:
+        image = _render(CursorCircleWindow(_lens_settings(radius=50, border_width=0), magnify=True))
+        self.assertEqual(image.pixelColor(10, 10).alpha(), 0)
+        # Nothing was grabbed offscreen, so the lens is painted opaque black.
         self.assertEqual(image.pixelColor(150, 150).alpha(), 255)
+
+    def test_spotlight_darkens_outside_and_keeps_center_bright(self) -> None:
+        image = _render(CursorCircleWindow(_spotlight_settings(radius=50, dim_opacity=90), magnify=False))
+        self.assertEqual(image.pixelColor(10, 10).alpha(), 90)
+        self.assertEqual(image.pixelColor(150, 150).alpha(), 0)
+        self.assertEqual(image.pixelColor(150, 115).alpha(), 0)
+
+    def test_spotlight_with_zero_dim_paints_nothing(self) -> None:
+        image = _render(CursorCircleWindow(_spotlight_settings(dim_opacity=0), magnify=False))
+        self.assertEqual(image.pixelColor(10, 10).alpha(), 0)
 
 
 class SpotlightWiringTests(unittest.TestCase):
     def test_defaults_load_from_bundled_settings(self) -> None:
         settings = Settings.load(ROOT / "config" / "settings.ini")
+        self.assertTrue(settings.cursor_lens.enabled)
+        self.assertEqual(settings.cursor_lens.scale, 2.0)
+        self.assertEqual(settings.cursor_lens.radius, 140)
         self.assertTrue(settings.spotlight.enabled)
-        self.assertEqual(settings.spotlight.scale, 2.0)
-        self.assertEqual(settings.spotlight.radius, 140)
-        self.assertEqual(settings.command_mode.keys["toggle_spotlight"], "H")
+        self.assertEqual(settings.spotlight.dim_opacity, 90)
+        self.assertEqual(settings.command_mode.keys["toggle_cursor_lens"], "H")
+        self.assertEqual(settings.command_mode.keys["toggle_spotlight"], "U")
 
     def test_command_is_wired(self) -> None:
         commands = (ROOT / "application/commands.py").read_text(encoding="utf-8")
         controller = (ROOT / "core/app_controller.py").read_text(encoding="utf-8")
         command_mode = (ROOT / "core/command_mode.py").read_text(encoding="utf-8")
+        self.assertIn('TOGGLE_CURSOR_LENS = "cursor_lens.toggle"', commands)
         self.assertIn('TOGGLE_SPOTLIGHT = "spotlight.toggle"', commands)
+        self.assertIn('"cursor_lens.toggle"', controller)
         self.assertIn('"spotlight.toggle"', controller)
+        self.assertIn('"toggle_cursor_lens": CommandId.TOGGLE_CURSOR_LENS', command_mode)
         self.assertIn('"toggle_spotlight": CommandId.TOGGLE_SPOTLIGHT', command_mode)
 
 
