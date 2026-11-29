@@ -7,7 +7,7 @@ from core.event_bus import Event, EventBus, Subscription
 from core.service import Service
 from drawing.document import DrawingDocument
 from drawing.events import PointerEvent
-from drawing.text import TEXT_TOOL, font_size_for_width
+from drawing.text import TEXT_TOOL
 from drawing.tools import DrawingTool, create_tool
 
 
@@ -36,6 +36,7 @@ class DrawingController(Service):
             self.bus.subscribe("drawing.undo", self._undo),
             self.bus.subscribe("drawing.redo", self._redo),
             self.bus.subscribe("drawing.shape.commit", self._commit_shape),
+            self.bus.subscribe("drawing.shape.replace", self._replace_shape),
             self.bus.subscribe("drawing.tool.select", self._select_tool),
             self.bus.subscribe("drawing.style.change", self._change_style),
             self.bus.subscribe("drawing.eraser_mode.change", self._change_eraser_mode),
@@ -56,13 +57,12 @@ class DrawingController(Service):
         pointer = event.payload["event"]
         if self.settings.default_tool == TEXT_TOOL:
             # Typing needs a real focused text box (for IME input such as
-            # Korean); ui.text_input opens one where the user clicked.
+            # Korean); ui.text_input opens one where the user clicked, or
+            # reopens the text under the pointer so it can be edited.
             self.bus.publish(
                 "drawing.text.request",
                 position=pointer.position,
-                color=self.settings.color,
-                opacity=self.settings.opacity,
-                font_size=font_size_for_width(self.settings.width),
+                shape=self.document.text_shape_at(pointer.position),
             )
             return
         if self.settings.default_tool == "eraser":
@@ -156,6 +156,13 @@ class DrawingController(Service):
             return
         dirty = self.document.add_shape(shape)
         self.bus.publish("drawing.shape.added", shape=shape, dirty=dirty)
+
+    def _replace_shape(self, event: Event) -> None:
+        old = event.payload.get("old")
+        if old is None:
+            return
+        dirty = self.document.replace_shape(old, event.payload.get("new"))
+        self.bus.publish("drawing.document.changed", dirty=dirty)
 
     def _select_tool(self, event: Event) -> None:
         tool = event.payload.get("tool")

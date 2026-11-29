@@ -19,6 +19,7 @@ from drawing.renderer import ShapeRenderer
 from drawing.shapes import ShapeType
 from drawing.text import font_size_for_width, text_shape
 from drawing.tools import create_tool
+from ui.text_input import DEFAULT_TEXT_COLOR, DEFAULT_TEXT_SIZE, step_text_size
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,8 +102,44 @@ class TextControllerTests(unittest.TestCase):
         bus.publish("drawing.pointer.up", event=PointerEvent(QPoint(200, 300), 2))
         self.assertEqual(len(requests), 1)
         self.assertEqual(requests[0]["position"], QPoint(200, 300))
-        self.assertEqual(requests[0]["font_size"], font_size_for_width(8))
+        self.assertIsNone(requests[0]["shape"])
         self.assertTrue(controller.document.is_empty())
+
+    def test_click_on_existing_text_requests_editing_it(self) -> None:
+        bus = EventBus()
+        requests = []
+        bus.subscribe("drawing.text.request", lambda event: requests.append(dict(event.payload)))
+        controller = DrawingController(_drawing_settings("text"), EraserSettings(mode="object", size=20), bus)
+        controller.start()
+        shape = text_shape("Edit me", QPoint(100, 100), "#ff0000", 255, 32)
+        controller.document.add_shape(shape)
+        bus.publish("drawing.pointer.down", event=PointerEvent(shape.bounds().center(), 1))
+        self.assertIs(requests[0]["shape"], shape)
+
+
+class ReplaceShapeTests(unittest.TestCase):
+    def test_replace_is_one_undoable_step(self) -> None:
+        document = DrawingDocument()
+        first = text_shape("old", QPoint(0, 0), "#ff0000", 255, 32)
+        other = text_shape("other", QPoint(0, 200), "#ff0000", 255, 32)
+        document.add_shape(first)
+        document.add_shape(other)
+        edited = text_shape("new", QPoint(0, 0), "#0000ff", 255, 40)
+        document.replace_shape(first, edited)
+        self.assertEqual([shape.text for shape in document.shapes()], ["new", "other"])
+        document.undo()
+        self.assertEqual([shape.text for shape in document.shapes()], ["old", "other"])
+        document.redo()
+        self.assertEqual([shape.text for shape in document.shapes()], ["new", "other"])
+
+    def test_replace_with_none_removes_and_undo_restores(self) -> None:
+        document = DrawingDocument()
+        shape = text_shape("gone", QPoint(0, 0), "#ff0000", 255, 32)
+        document.add_shape(shape)
+        document.replace_shape(shape, None)
+        self.assertTrue(document.is_empty())
+        document.undo()
+        self.assertEqual([item.text for item in document.shapes()], ["gone"])
 
 
 class TextInputServiceTests(unittest.TestCase):
@@ -147,7 +184,8 @@ class TextInputServiceTests(unittest.TestCase):
         self.assertEqual(len(shapes), 1)
         self.assertEqual(shapes[0].shape_type, ShapeType.TEXT)
         self.assertEqual(shapes[0].text, "안녕 ScreenAid")
-        self.assertEqual(shapes[0].stroke_color, "#ff3b30")
+        self.assertEqual(QColor(shapes[0].stroke_color), QColor(DEFAULT_TEXT_COLOR))
+        self.assertEqual(shapes[0].font_size, DEFAULT_TEXT_SIZE)
         self.assertFalse(self.service.is_editing())
         self.assertEqual(self.editing, [True, False])
         self.assertIsNone(self.exclusions[-1])
@@ -192,14 +230,82 @@ class TextInputServiceTests(unittest.TestCase):
         self.bus.publish("drawing.tool.select", tool="freehand")
         self.assertEqual([shape.text for shape in self._shapes()], ["kept", "also kept"])
 
-    def test_style_change_restyles_the_open_box(self) -> None:
+    def test_text_menu_sets_color_and_size_independently_of_the_pen(self) -> None:
         self._click(100, 100)
-        self.bus.publish("drawing.style.change", color="#0a84ff", width=14, line_style="solid")
+        bar = self.service._box.bar
+        # The pen's style does not touch the text box.
+        self.bus.publish("drawing.style.change", color="#34c759", width=14, line_style="solid")
+        bar._color_buttons["#0a84ff"].click()
+        bar.larger.click()
         self.service._box.editor.insertPlainText("blue")
         self._key(Qt.Key.Key_Return)
         shape = self._shapes()[0]
         self.assertEqual(QColor(shape.stroke_color), QColor("#0a84ff"))
-        self.assertEqual(shape.font_size, font_size_for_width(14))
+        self.assertEqual(shape.font_size, step_text_size(DEFAULT_TEXT_SIZE, 1))
+
+    def test_ctrl_brackets_change_size_and_choice_is_remembered(self) -> None:
+        self._click(100, 100)
+        self._key(Qt.Key.Key_BracketLeft, Qt.KeyboardModifier.ControlModifier)
+        self.service._box.editor.insertPlainText("small")
+        self._key(Qt.Key.Key_Return)
+        self._click(100, 300)
+        self.service._box.editor.insertPlainText("again")
+        self._key(Qt.Key.Key_Return)
+        sizes = [shape.font_size for shape in self._shapes()]
+        self.assertEqual(sizes, [step_text_size(DEFAULT_TEXT_SIZE, -1)] * 2)
+
+    def test_done_and_cancel_buttons(self) -> None:
+        self._click(100, 100)
+        self.service._box.editor.insertPlainText("done")
+        self.service._box.bar.done_button.click()
+        self._click(100, 300)
+        self.service._box.editor.insertPlainText("cancelled")
+        self.service._box.bar.cancel_button.click()
+        self.assertEqual([shape.text for shape in self._shapes()], ["done"])
+
+    def test_clicking_existing_text_reopens_it_for_editing(self) -> None:
+        self._click(100, 100)
+        self.service._box.editor.insertPlainText("first")
+        self._key(Qt.Key.Key_Return)
+        original = self._shapes()[0]
+        self._click(original.bounds().center().x(), original.bounds().center().y())
+        self.assertTrue(self.service.is_editing())
+        self.assertEqual(self.service._box.text(), "first")
+        self.assertFalse(original.is_visible)
+        self.assertEqual(self.service._box.text_top_left(), original.points[0])
+        self.service._box.editor.insertPlainText(" edited")
+        self.service._box.bar._color_buttons["#34c759"].click()
+        self._key(Qt.Key.Key_Return)
+        shapes = self._shapes()
+        self.assertEqual([shape.text for shape in shapes], ["first edited"])
+        self.assertEqual(QColor(shapes[0].stroke_color), QColor("#34c759"))
+        self.assertEqual(shapes[0].points[0], original.points[0])
+        self.bus.publish("drawing.undo")
+        shapes = self._shapes()
+        self.assertEqual([shape.text for shape in shapes], ["first"])
+        self.assertTrue(shapes[0].is_visible)
+
+    def test_cancelling_an_edit_keeps_the_original(self) -> None:
+        self._click(100, 100)
+        self.service._box.editor.insertPlainText("keep")
+        self._key(Qt.Key.Key_Return)
+        original = self._shapes()[0]
+        self._click(original.bounds().center().x(), original.bounds().center().y())
+        self.service._box.editor.selectAll()
+        self.service._box.editor.insertPlainText("changed")
+        self._key(Qt.Key.Key_Escape)
+        self.assertEqual([shape.text for shape in self._shapes()], ["keep"])
+        self.assertTrue(original.is_visible)
+
+    def test_emptying_an_edited_text_deletes_it(self) -> None:
+        self._click(100, 100)
+        self.service._box.editor.insertPlainText("delete")
+        self._key(Qt.Key.Key_Return)
+        original = self._shapes()[0]
+        self._click(original.bounds().center().x(), original.bounds().center().y())
+        self.service._box.editor.clear()
+        self._key(Qt.Key.Key_Return)
+        self.assertEqual(self._shapes(), [])
 
     def test_undo_removes_committed_text(self) -> None:
         self._click(100, 100)
