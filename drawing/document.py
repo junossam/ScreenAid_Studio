@@ -8,6 +8,7 @@ from PySide6.QtGui import QPainterPathStroker
 
 from drawing.geometry import shape_fill_path, shape_stroke_path
 from drawing.shapes import Shape, ShapeType
+from drawing.text import text_hit_rect
 
 MIN_ERASE_HIT_WIDTH = 12
 
@@ -87,7 +88,7 @@ class DrawingDocument:
     def text_shape_at(self, point) -> Shape | None:
         """Topmost visible text shape whose box contains `point`."""
         for shape in sorted(self._shapes, key=lambda item: item.z_index, reverse=True):
-            if shape.shape_type == ShapeType.TEXT and shape.is_visible and shape.bounds().contains(point):
+            if shape.shape_type == ShapeType.TEXT and shape.is_visible and text_hit_rect(shape).contains(point):
                 return shape
         return None
 
@@ -170,7 +171,9 @@ class DrawingDocument:
 
     @staticmethod
     def _hit_test(shape: Shape, click: QPointF) -> bool:
-        if shape.shape_type in {ShapeType.STAMP, ShapeType.TEXT} or len(shape.points) < 2:
+        if shape.shape_type == ShapeType.TEXT:
+            return text_hit_rect(shape).contains(click.toPoint())
+        if shape.shape_type == ShapeType.STAMP or len(shape.points) < 2:
             # Bounds already matched above; stamps are compact icon shapes
             # where the bounding box is a good enough hit region.
             return True

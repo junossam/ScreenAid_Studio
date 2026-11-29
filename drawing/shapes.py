@@ -32,6 +32,9 @@ class Shape:
     stamp_name: str = "star"
     text: str = ""
     font_size: int = 0
+    # Speech bubble style for TEXT shapes ("" = plain text). With a bubble,
+    # points[2] is where the bubble's tail points.
+    bubble: str = ""
     shape_id: str = field(default_factory=lambda: uuid4().hex)
     z_index: int = 0
     is_visible: bool = True
@@ -42,6 +45,10 @@ class Shape:
         xs = [point.x() for point in self.points]
         ys = [point.y() for point in self.points]
         pad = self.stroke_width + 4
+        if self.shape_type == ShapeType.TEXT and self.bubble:
+            # The bubble body reaches past the text box (ovals and clouds by
+            # up to about half the text size again, plus cloud bumps).
+            pad += max(24, self.font_size * 2)
         return QRect(
             min(xs) - pad,
             min(ys) - pad,

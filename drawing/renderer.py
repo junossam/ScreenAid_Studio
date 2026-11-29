@@ -7,10 +7,18 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF
 
 from drawing.geometry import curve_path, pen_style_for_name
 from drawing.shapes import Shape, ShapeType
-from drawing.text import TEXT_FLAGS, text_font
+from drawing.bubble import body_rect, bubble_border_width, bubble_fill_color, bubble_path
+from drawing.text import TEXT_FLAGS, text_box_of, text_font
 
 
 class ShapeRenderer:
+    # Bubble outlines (clouds especially) are unions of many curves; the
+    # overlay repaints often, so recently used outlines are kept.
+    BUBBLE_CACHE_SIZE = 64
+
+    def __init__(self) -> None:
+        self._bubble_cache: dict[tuple, QPainterPath] = {}
+
     def paint_shape(self, painter: QPainter, shape: Shape) -> None:
         if not shape.is_visible or len(shape.points) < 2:
             return
@@ -53,6 +61,8 @@ class ShapeRenderer:
             self._paint_text(painter, shape, start)
 
     def _paint_text(self, painter: QPainter, shape: Shape, top_left) -> None:
+        if shape.bubble:
+            self._paint_bubble(painter, shape)
         if not shape.text:
             return
         painter.save()
@@ -61,6 +71,35 @@ class ShapeRenderer:
         # was scaled (magnifier) or re-measured never wraps or clips.
         painter.drawText(QRect(top_left.x(), top_left.y(), 100000, 100000), int(TEXT_FLAGS), shape.text)
         painter.restore()
+
+    def _paint_bubble(self, painter: QPainter, shape: Shape) -> None:
+        tail = shape.points[2] if len(shape.points) > 2 else None
+        body = body_rect(shape.bubble, text_box_of(shape), shape.font_size)
+        border = QColor(shape.stroke_color)
+        border.setAlpha(shape.stroke_opacity)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(QPen(border, bubble_border_width(shape.font_size), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(bubble_fill_color(shape.stroke_color))
+        painter.drawPath(self._bubble_outline(shape.bubble, body, tail))
+        painter.restore()
+
+    def _bubble_outline(self, style: str, body, tail) -> QPainterPath:
+        key = (
+            style,
+            round(body.x(), 1),
+            round(body.y(), 1),
+            round(body.width(), 1),
+            round(body.height(), 1),
+            None if tail is None else (tail.x(), tail.y()),
+        )
+        path = self._bubble_cache.pop(key, None)
+        if path is None:
+            path = bubble_path(style, body, tail)
+            if len(self._bubble_cache) >= self.BUBBLE_CACHE_SIZE:
+                self._bubble_cache.pop(next(iter(self._bubble_cache)))
+        self._bubble_cache[key] = path
+        return path
 
     def _paint_eraser(self, painter: QPainter, shape: Shape) -> None:
         painter.save()

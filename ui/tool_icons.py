@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QPointF, QRect, Qt
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 
 
@@ -170,3 +170,20 @@ def _heart_path(rect: QRect) -> QPainterPath:
     path.cubicTo(x + w * 0.5, y + h * 0.27, x + w * 0.56, y + h * 0.16, x + w * 0.68, y + h * 0.18)
     path.cubicTo(x + w * 0.92, y + h * 0.22, x + w * 0.92, y + h * 0.62, x + w * 0.5, y + h * 0.88)
     return path
+
+
+def bubble_icon(style: str, color: str = "#ffffff") -> QIcon:
+    """Toolbar icon for a speech bubble style ("" = plain text, shown as T)."""
+    if not style:
+        return tool_icon("text", color)
+    from drawing.bubble import bubble_path
+
+    pixmap = _pixmap()
+    painter = _painter(pixmap, color, 2)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    body = QRectF(4, 4, 24, 16) if style == "rounded" else QRectF(5, 4, 22, 16)
+    if style == "cloud":
+        body = QRectF(9, 7, 16, 10)
+    painter.drawPath(bubble_path(style, body, QPointF(8, 29)))
+    painter.end()
+    return QIcon(pixmap)
