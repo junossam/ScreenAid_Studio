@@ -293,6 +293,24 @@ def build_windows_tab(dialog) -> QWidget:
     layout.addRow(tr("settings.live_zoom_dead_zone_scale"), dialog.live_zoom_dead_zone_scale)
     outer.addWidget(live_zoom_group)
 
+    spotlight_group = QGroupBox(tr("settings.tab.spotlight"))
+    layout = QFormLayout(spotlight_group)
+    dialog.spotlight_enabled = QCheckBox()
+    dialog.spotlight_scale = dialog._double_spin(1.0, 8.0, 0.25)
+    dialog.spotlight_radius = dialog._spin(40, 600)
+    dialog.spotlight_dim_opacity = dialog._spin(0, 255)
+    dialog.spotlight_border_color = ColorField()
+    dialog.spotlight_border_width = dialog._spin(0, 20)
+    dialog.spotlight_wheel_step = dialog._double_spin(0.05, 2.0, 0.05)
+    layout.addRow(tr("settings.enable_spotlight"), dialog.spotlight_enabled)
+    layout.addRow(tr("settings.spotlight_scale"), dialog.spotlight_scale)
+    layout.addRow(tr("settings.spotlight_radius"), dialog.spotlight_radius)
+    layout.addRow(tr("settings.spotlight_dim_opacity"), dialog.spotlight_dim_opacity)
+    layout.addRow(tr("settings.spotlight_border_color"), dialog.spotlight_border_color)
+    layout.addRow(tr("settings.spotlight_border_width"), dialog.spotlight_border_width)
+    layout.addRow(tr("settings.spotlight_wheel_step"), dialog.spotlight_wheel_step)
+    outer.addWidget(spotlight_group)
+
     outer.addStretch(1)
     return widget
 

@@ -48,6 +48,7 @@ COMMAND_MODE_COMMANDS = {
     "live_stop_all": CommandId.LIVE_STOP_ALL,
     "fullscreen_magnifier": CommandId.FULLSCREEN_MAGNIFIER,
     "toggle_live_zoom": CommandId.TOGGLE_LIVE_ZOOM,
+    "toggle_spotlight": CommandId.TOGGLE_SPOTLIGHT,
     "open_settings": CommandId.OPEN_SETTINGS,
     "toggle_pause": CommandId.TOGGLE_PAUSE,
 }
@@ -68,7 +69,7 @@ COMMAND_MODE_GROUPS = (
     ),
     (
         "command_mode.group.windows",
-        ("pin_region", "pin_last_capture", "live_region", "live_stop_all", "fullscreen_magnifier", "toggle_live_zoom"),
+        ("pin_region", "pin_last_capture", "live_region", "live_stop_all", "fullscreen_magnifier", "toggle_live_zoom", "toggle_spotlight"),
     ),
     ("command_mode.group.settings", ("open_settings",)),
 )

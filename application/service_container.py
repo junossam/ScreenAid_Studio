@@ -19,6 +19,7 @@ from magnifier.window import MagnifierWindow
 from mouse.hook import GlobalMouseHook
 from overlay.window import OverlayWindow
 from pinned.manager import PinnedWindowManager
+from spotlight.window import SpotlightLensService
 from tray.tray_icon import TrayIcon
 from ui.drawing_toolbar import DrawingToolbar
 from ui.settings_manager import SettingsWindowManager
@@ -40,6 +41,7 @@ class ServiceContainer:
     live_view: LiveViewManager
     magnifier: MagnifierWindow
     live_zoom: LiveZoomService
+    spotlight: SpotlightLensService
     mouse: GlobalMouseHook
     hotkeys: HotkeyManager
     command_mode: CommandModeService
@@ -66,6 +68,7 @@ class ServiceContainer:
             bus=event_bus,
         )
         live_zoom = LiveZoomService(settings=settings.live_zoom, bus=event_bus)
+        spotlight = SpotlightLensService(settings=settings.spotlight, bus=event_bus)
         mouse = GlobalMouseHook(bus=event_bus)
         hotkeys = HotkeyManager(dispatcher=dispatcher, hotkeys=settings.hotkeys, bus=event_bus)
         command_mode = CommandModeService(settings.command_mode, dispatcher=dispatcher, bus=event_bus)
@@ -105,6 +108,7 @@ class ServiceContainer:
             live_view=live_view,
             magnifier=magnifier,
             live_zoom=live_zoom,
+            spotlight=spotlight,
             mouse=mouse,
             hotkeys=hotkeys,
             command_mode=command_mode,

@@ -41,6 +41,7 @@ COMMAND_KEY_DEFAULTS = {
     "live_stop_all": "X",
     "fullscreen_magnifier": "F",
     "toggle_live_zoom": "J",
+    "toggle_spotlight": "H",
     "open_settings": "S",
     "toggle_pause": "Space",
 }

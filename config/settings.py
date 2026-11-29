@@ -213,6 +213,17 @@ class LiveZoomSettings:
 
 
 @dataclass(frozen=True)
+class SpotlightSettings:
+    enabled: bool
+    scale: float
+    radius: int
+    dim_opacity: int
+    border_color: str
+    border_width: int
+    wheel_step: float
+
+
+@dataclass(frozen=True)
 class Settings:
     app: AppSettings
     storage: StorageSettings
@@ -232,6 +243,7 @@ class Settings:
     region_selection: RegionSelectionSettings
     magnifier: MagnifierSettings
     live_zoom: LiveZoomSettings
+    spotlight: SpotlightSettings
 
     @classmethod
     def load(cls, path: Path) -> "Settings":
@@ -394,6 +406,7 @@ class Settings:
                     "live_stop_all": parser.get("command_mode", "live_stop_all", fallback="X"),
                     "fullscreen_magnifier": parser.get("command_mode", "fullscreen_magnifier", fallback="F"),
                     "toggle_live_zoom": parser.get("command_mode", "toggle_live_zoom", fallback="J"),
+                    "toggle_spotlight": parser.get("command_mode", "toggle_spotlight", fallback="H"),
                     "open_settings": parser.get("command_mode", "open_settings", fallback="S"),
                     "toggle_pause": parser.get("command_mode", "toggle_pause", fallback="Space"),
                 },
@@ -430,5 +443,14 @@ class Settings:
                 default_scale=parser.getfloat("live_zoom", "default_scale", fallback=2.0),
                 wheel_step=parser.getfloat("live_zoom", "wheel_step", fallback=0.25),
                 dead_zone_scale=parser.getfloat("live_zoom", "dead_zone_scale", fallback=0.5),
+            ),
+            spotlight=SpotlightSettings(
+                enabled=parser.getboolean("spotlight", "enabled", fallback=True),
+                scale=min(8.0, max(1.0, parser.getfloat("spotlight", "scale", fallback=2.0))),
+                radius=min(600, max(40, parser.getint("spotlight", "radius", fallback=140))),
+                dim_opacity=min(255, max(0, parser.getint("spotlight", "dim_opacity", fallback=120))),
+                border_color=parser.get("spotlight", "border_color", fallback="#ffcc00"),
+                border_width=min(20, max(0, parser.getint("spotlight", "border_width", fallback=3))),
+                wheel_step=max(0.05, parser.getfloat("spotlight", "wheel_step", fallback=0.25)),
             ),
         )
