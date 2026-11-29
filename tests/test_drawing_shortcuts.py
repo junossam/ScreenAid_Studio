@@ -91,6 +91,13 @@ class DrawingShortcutActionTest(unittest.TestCase):
     def _enter_drawing_mode(self, scope: str = "overlay") -> None:
         self.bus.publish("drawing.mode.changed", pass_through=False, scope=scope)
 
+    def test_hook_lets_keys_through_while_a_text_box_is_open(self) -> None:
+        self._enter_drawing_mode()
+        self.bus.publish("drawing.text.editing", active=True)
+        self.assertTrue(self.service._text_editing)
+        self.bus.publish("drawing.text.editing", active=False)
+        self.assertFalse(self.service._text_editing)
+
     def test_actions_are_ignored_outside_drawing_mode(self) -> None:
         self.service._handle_action("tool_eraser")
         self.service._handle_action("undo")

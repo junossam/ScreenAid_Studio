@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF
 
 from drawing.geometry import curve_path, pen_style_for_name
 from drawing.shapes import Shape, ShapeType
+from drawing.text import TEXT_FLAGS, text_font
 
 
 class ShapeRenderer:
@@ -48,6 +49,18 @@ class ShapeRenderer:
             painter.drawEllipse(QRect(start, end).normalized())
         elif shape.shape_type == ShapeType.STAMP:
             self._paint_stamp(painter, shape, QRect(start, end).normalized())
+        elif shape.shape_type == ShapeType.TEXT:
+            self._paint_text(painter, shape, start)
+
+    def _paint_text(self, painter: QPainter, shape: Shape, top_left) -> None:
+        if not shape.text:
+            return
+        painter.save()
+        painter.setFont(text_font(shape.font_size))
+        # Laid out from the top-left with an unbounded box, so a shape that
+        # was scaled (magnifier) or re-measured never wraps or clips.
+        painter.drawText(QRect(top_left.x(), top_left.y(), 100000, 100000), int(TEXT_FLAGS), shape.text)
+        painter.restore()
 
     def _paint_eraser(self, painter: QPainter, shape: Shape) -> None:
         painter.save()

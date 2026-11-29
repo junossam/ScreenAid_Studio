@@ -23,6 +23,7 @@ from spotlight.window import CursorLensService, SpotlightService
 from tray.tray_icon import TrayIcon
 from ui.drawing_toolbar import DrawingToolbar
 from ui.settings_manager import SettingsWindowManager
+from ui.text_input import TextInputService
 from ui.toolbar_position_store import ToolbarPositionStore
 from services.settings.settings_manager import SettingsManager
 
@@ -49,6 +50,7 @@ class ServiceContainer:
     drawing_shortcuts: DrawingShortcutService
     tray: TrayIcon
     drawing_toolbar: DrawingToolbar
+    text_input: TextInputService
     toolbar_position_store: ToolbarPositionStore
     settings_window: SettingsWindowManager
 
@@ -89,6 +91,7 @@ class ServiceContainer:
             toolbar_y=settings.drawing.toolbar_y,
             shortcut_keys=settings.drawing_shortcuts.keys if settings.drawing_shortcuts.enabled else {},
         )
+        text_input = TextInputService(bus=event_bus)
         toolbar_position_store = ToolbarPositionStore(bus=event_bus, settings_manager=settings_manager)
         startup = StartupManager(base_dir / "main.py")
         settings_window = SettingsWindowManager(
@@ -118,6 +121,7 @@ class ServiceContainer:
             drawing_shortcuts=drawing_shortcuts,
             tray=tray,
             drawing_toolbar=drawing_toolbar,
+            text_input=text_input,
             toolbar_position_store=toolbar_position_store,
             settings_window=settings_window,
         )

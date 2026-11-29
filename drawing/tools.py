@@ -202,6 +202,23 @@ class StampTool:
         return max(28, min(96, self.settings.width * 8))
 
 
+class NoOpTool:
+    def pointer_down(self, event: PointerEvent) -> None:
+        return None
+
+    def pointer_move(self, event: PointerEvent) -> None:
+        return None
+
+    def pointer_up(self, event: PointerEvent) -> Shape | None:
+        return None
+
+    def cancel(self) -> None:
+        return None
+
+    def preview(self) -> Shape | None:
+        return None
+
+
 def create_tool(settings: DrawingSettings) -> DrawingTool:
     if is_stamp_tool(settings.default_tool):
         return StampTool(settings, stamp_name_from_tool(settings.default_tool))
@@ -216,6 +233,10 @@ def create_tool(settings: DrawingSettings) -> DrawingTool:
             return TwoPointTool(settings, ShapeType.RECTANGLE)
         case ShapeType.ELLIPSE.value:
             return TwoPointTool(settings, ShapeType.ELLIPSE)
+        case ShapeType.TEXT.value:
+            # Text is typed into ui.text_input, not dragged; this tool only
+            # keeps the pointer from drawing anything.
+            return NoOpTool()
         case ShapeType.HIGHLIGHTER.value:
             highlighter = FreehandTool(
                 replace(

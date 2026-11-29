@@ -34,6 +34,7 @@ class DrawingToolbar(Service):
         ("ellipse", "tool.ellipse"),
         ("stamp_star", "tool.stamp"),
         ("eraser", "tool.eraser"),
+        ("text", "tool.text"),
     )
     COLORS = ("#ff3b30", "#ffcc00", "#34c759", "#0a84ff", "#ffffff", "#1c1c1e")
     WIDTHS = (2, 4, 8, 14)

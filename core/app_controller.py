@@ -41,6 +41,7 @@ class AppController:
         self.container.settings_window.start()
         self.container.toolbar_position_store.start()
         self.container.drawing_toolbar.start()
+        self.container.text_input.start()
         if self.settings.overlay.enabled:
             self.container.overlay.show()
             self.state_store.set_overlay_visible(True)
@@ -58,6 +59,7 @@ class AppController:
         self.container.command_mode.stop()
         self.container.hotkeys.stop()
         self.container.mouse.stop()
+        self.container.text_input.stop()
         self.container.drawing_toolbar.stop()
         self.container.toolbar_position_store.stop()
         self.container.settings_window.stop()

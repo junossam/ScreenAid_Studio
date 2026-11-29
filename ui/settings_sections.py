@@ -58,6 +58,7 @@ DRAWING_TOOL_OPTIONS = (
     "stamp_star",
     "stamp_heart",
     "eraser",
+    "text",
 )
 LINE_STYLE_OPTIONS = ("solid", "dash", "dot", "dashdot")
 ERASER_MODE_OPTIONS = ("object", "pixel")

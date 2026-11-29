@@ -15,6 +15,7 @@ class ShapeType(str, Enum):
     RECTANGLE = "rectangle"
     ELLIPSE = "ellipse"
     STAMP = "stamp"
+    TEXT = "text"
     ERASER = "eraser"
 
 
@@ -29,6 +30,8 @@ class Shape:
     fill_color: str | None = None
     fill_opacity: int = 0
     stamp_name: str = "star"
+    text: str = ""
+    font_size: int = 0
     shape_id: str = field(default_factory=lambda: uuid4().hex)
     z_index: int = 0
     is_visible: bool = True

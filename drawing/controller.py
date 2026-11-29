@@ -7,6 +7,7 @@ from core.event_bus import Event, EventBus, Subscription
 from core.service import Service
 from drawing.document import DrawingDocument
 from drawing.events import PointerEvent
+from drawing.text import TEXT_TOOL, font_size_for_width
 from drawing.tools import DrawingTool, create_tool
 
 
@@ -53,6 +54,17 @@ class DrawingController(Service):
 
     def _pointer_down(self, event: Event) -> None:
         pointer = event.payload["event"]
+        if self.settings.default_tool == TEXT_TOOL:
+            # Typing needs a real focused text box (for IME input such as
+            # Korean); ui.text_input opens one where the user clicked.
+            self.bus.publish(
+                "drawing.text.request",
+                position=pointer.position,
+                color=self.settings.color,
+                opacity=self.settings.opacity,
+                font_size=font_size_for_width(self.settings.width),
+            )
+            return
         if self.settings.default_tool == "eraser":
             if self.eraser_settings.mode == "pixel":
                 self._start_pixel_eraser(pointer)

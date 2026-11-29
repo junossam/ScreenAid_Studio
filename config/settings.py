@@ -163,6 +163,7 @@ DRAWING_SHORTCUT_DEFAULTS = {
     "tool_ellipse": "6",
     "tool_stamp": "7",
     "tool_eraser": "8",
+    "tool_text": "9",
     "color_1": "Q",
     "color_2": "W",
     "color_3": "E",

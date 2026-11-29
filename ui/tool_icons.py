@@ -24,6 +24,10 @@ def tool_icon(tool: str, color: str = "#ffffff") -> QIcon:
     elif tool == "eraser":
         painter.drawRect(QRect(9, 12, 15, 9))
         painter.drawLine(8, 22, 25, 22)
+    elif tool == "text":
+        painter.drawLine(8, 8, 24, 8)
+        painter.drawLine(16, 8, 16, 25)
+        painter.drawLine(12, 25, 20, 25)
     elif tool.startswith("stamp_") or tool == "stamp":
         painter.end()
         return stamp_icon(tool.removeprefix("stamp_") if tool.startswith("stamp_") else "star", color)

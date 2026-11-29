@@ -38,6 +38,7 @@ TOOL_SHORTCUTS = {
     "tool_ellipse": "ellipse",
     "tool_stamp": "stamp_star",
     "tool_eraser": "eraser",
+    "tool_text": "text",
 }
 COLOR_SHORTCUTS = {f"color_{index + 1}": index for index in range(6)}
 WIDTH_SHORTCUTS = {"width_down": -1, "width_up": 1}
@@ -128,6 +129,7 @@ class DrawingShortcutService(Service):
         self._drawing_active = False
         self._paused = False
         self._command_mode_active = False
+        self._text_editing = False
         self._proc = LowLevelKeyboardProc(self._callback)
         self._subscriptions: list[Subscription] = []
         self._emitter = _KeyEmitter()
@@ -140,6 +142,7 @@ class DrawingShortcutService(Service):
             self.bus.subscribe("drawing.mode.changed", self._drawing_mode_changed),
             self.bus.subscribe("app.pause.changed", self._pause_changed),
             self.bus.subscribe("command_mode.active.changed", self._command_mode_changed),
+            self.bus.subscribe("drawing.text.editing", self._text_editing_changed),
             self.bus.subscribe("settings.saved", self._settings_saved),
         ]
 
@@ -163,6 +166,10 @@ class DrawingShortcutService(Service):
 
     def _command_mode_changed(self, event: Event) -> None:
         self._command_mode_active = bool(event.payload.get("active", False))
+
+    def _text_editing_changed(self, event: Event) -> None:
+        # While a text box is open every key, Esc included, belongs to it.
+        self._text_editing = bool(event.payload.get("active", False))
 
     def _settings_saved(self, event: Event) -> None:
         settings = event.payload.get("settings")
@@ -191,7 +198,12 @@ class DrawingShortcutService(Service):
         self._hook = None
 
     def _callback(self, code: int, wparam: int, lparam: int) -> int:
-        if code == HC_ACTION and wparam in {WM_KEYDOWN, WM_SYSKEYDOWN} and not self._command_mode_active:
+        if (
+            code == HC_ACTION
+            and wparam in {WM_KEYDOWN, WM_SYSKEYDOWN}
+            and not self._command_mode_active
+            and not self._text_editing
+        ):
             data = ctypes.cast(lparam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
             action = self._action_for_key(int(data.vkCode))
             if action is not None:

@@ -171,6 +171,16 @@ user32.GetForegroundWindow.argtypes = []
 user32.GetForegroundWindow.restype = HWND
 user32.GetWindowThreadProcessId.argtypes = [HWND, ctypes.POINTER(wintypes.DWORD)]
 user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+user32.AttachThreadInput.restype = wintypes.BOOL
+user32.SetForegroundWindow.argtypes = [HWND]
+user32.SetForegroundWindow.restype = wintypes.BOOL
+user32.BringWindowToTop.argtypes = [HWND]
+user32.BringWindowToTop.restype = wintypes.BOOL
+user32.SetFocus.argtypes = [HWND]
+user32.SetFocus.restype = HWND
+kernel32.GetCurrentThreadId.argtypes = []
+kernel32.GetCurrentThreadId.restype = wintypes.DWORD
 kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 kernel32.OpenProcess.restype = wintypes.HANDLE
 kernel32.QueryFullProcessImageNameW.argtypes = [
@@ -258,6 +268,31 @@ def set_exclude_from_capture(hwnd: int, enabled: bool) -> None:
         return
     affinity = WDA_EXCLUDEFROMCAPTURE if enabled else WDA_NONE
     user32.SetWindowDisplayAffinity(HWND(hwnd), affinity)
+
+
+def force_foreground(hwnd: int) -> bool:
+    """Bring one of our windows to the foreground so it gets keyboard focus.
+
+    In drawing mode the click that asks for a text box is swallowed by the
+    mouse hook, so Windows still considers another app active and refuses a
+    plain SetForegroundWindow. Briefly attaching to the foreground thread's
+    input queue is the standard way around that foreground lock."""
+    if not hwnd:
+        return False
+    foreground = user32.GetForegroundWindow()
+    current_thread = kernel32.GetCurrentThreadId()
+    foreground_thread = user32.GetWindowThreadProcessId(foreground, None) if foreground else 0
+    attached = False
+    if foreground_thread and foreground_thread != current_thread:
+        attached = bool(user32.AttachThreadInput(foreground_thread, current_thread, True))
+    try:
+        user32.BringWindowToTop(HWND(hwnd))
+        result = bool(user32.SetForegroundWindow(HWND(hwnd)))
+        user32.SetFocus(HWND(hwnd))
+    finally:
+        if attached:
+            user32.AttachThreadInput(foreground_thread, current_thread, False)
+    return result
 
 
 def signed_hiword(value: int) -> int:

@@ -94,6 +94,9 @@ class AnnotationToolbar(FloatingToolWindow):
             self._stamp_button.setIcon(stamp_icon(self._stamp_name(tool)))
 
     def apply_tool_shortcut(self, tool: str) -> None:
+        if tool not in dict(self.TOOLS) and not tool.startswith("stamp_"):
+            # e.g. the text tool, which pinned-window annotation has no box for.
+            return
         # Repeating the stamp or eraser key cycles stamp types / eraser modes.
         if tool == "stamp_star":
             self._select_tool(next_stamp_tool(self._current_tool))

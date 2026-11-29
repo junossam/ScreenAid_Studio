@@ -103,7 +103,7 @@ class DrawingDocument:
 
     @staticmethod
     def _hit_test(shape: Shape, click: QPointF) -> bool:
-        if shape.shape_type == ShapeType.STAMP or len(shape.points) < 2:
+        if shape.shape_type in {ShapeType.STAMP, ShapeType.TEXT} or len(shape.points) < 2:
             # Bounds already matched above; stamps are compact icon shapes
             # where the bounding box is a good enough hit region.
             return True

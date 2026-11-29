@@ -15,6 +15,7 @@ stage. Manual Windows results must be filled during release verification.
 | FR-DRAW-004 | Erase drawing objects by hit area or erase the passed path in pixel mode | `drawing.document`, `drawing.controller`, `drawing.renderer` | TC-DRAW-004, TC-DRAW-005 | automated |
 | FR-DRAW-005 | Select drawing tools and stroke style from a draggable icon toolbar | `ui.drawing_toolbar`, `ui.tool_icons`, `ui.floating_tool_window`, `drawing.controller` | TC-DRAW-005 | automated partial |
 | FR-DRAW-006 | Block underlying application mouse input while drawing mode is active | `overlay.window`, `mouse.hook`, `utils.winapi` | TC-DRAW-006 | automated partial |
+| FR-DRAW-007 | Type text annotations (with IME input) where the text tool is clicked in drawing mode | `ui.text_input`, `drawing.text`, `drawing.controller`, `drawing.renderer`, `core.drawing_shortcuts` | TC-DRAW-007 | automated partial |
 | FR-CAP-001 | Capture a requested screen region | `capture.manager`, `capture.gdi`, `capture.models` | TC-CAP-001 | automated partial |
 | FR-PIN-001 | Open captured image as a static pinned window | `pinned.manager`, `pinned.window` | TC-PIN-001 | manual smoke |
 | FR-PIN-002 | Support pinned-window zoom and click-through | `pinned.window` | TC-PIN-002 | manual smoke |
