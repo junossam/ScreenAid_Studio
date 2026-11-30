@@ -26,7 +26,49 @@ from drawing.geometry import curve_path
 from drawing.renderer import ShapeRenderer
 from drawing.shapes import Shape, ShapeType
 from drawing.tools import DrawingTool, create_tool
+from drawing.text import TEXT_TOOL
 from live_zoom.transform import dead_zone_anchor
+from ui.text_input import TextEditor, TextHost
+
+
+class _MagnifierTextHost(TextHost):
+    """Text tool inside the magnifier: shapes are in global screen
+    coordinates like the overlay's, shown magnified."""
+
+    def __init__(self, window: "FullscreenMagnifierWindow") -> None:
+        self.window = window
+
+    def to_screen(self, point: QPoint) -> QPoint:
+        return self.window.mapToGlobal(self.window._screen_to_window_point(point).toPoint())
+
+    def to_document(self, point: QPoint) -> QPoint:
+        return self.window._window_to_screen_point(QPointF(self.window.mapFromGlobal(point)))
+
+    def zoom(self) -> float:
+        return self.window._view_zoom()
+
+    def add_text(self, shape: Shape) -> None:
+        self.window._document.add_shape(shape)
+        self.window.update()
+
+    def replace_text(self, old: Shape, new: Shape | None) -> None:
+        self.window._document.replace_shape(old, new)
+        self.window.update()
+
+    def refresh(self, dirty: QRect) -> None:
+        self.window.update()
+
+    def set_preview(self, preview: Shape | None, dirty: QRect) -> None:
+        self.window._text_preview = preview
+        self.window.update()
+
+    def editing_changed(self, active: bool) -> None:
+        # Esc belongs to the text box while it is open; afterwards it closes
+        # the magnifier again, and the keyboard goes back to the magnifier.
+        self.window._escape_shortcut.setEnabled(not active)
+        if not active and self.window.isVisible():
+            self.window.activateWindow()
+            self.window.setFocus(Qt.FocusReason.OtherFocusReason)
 
 
 class FullscreenMagnifierWindow(QWidget):
@@ -94,6 +136,8 @@ class FullscreenMagnifierWindow(QWidget):
         self._escape_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
         self._escape_shortcut.setContext(Qt.ShortcutContext.ApplicationShortcut)
         self._escape_shortcut.activated.connect(self.close_with_animation)
+        self._text_preview: Shape | None = None
+        self._text_editor = TextEditor(_MagnifierTextHost(self))
         self._setup_window()
 
     def open_at_cursor(self) -> None:
@@ -142,6 +186,8 @@ class FullscreenMagnifierWindow(QWidget):
         preview = self._tool.preview()
         if preview:
             self._paint_magnified_shape(painter, preview, source)
+        if self._text_preview is not None:
+            self._paint_magnified_shape(painter, self._text_preview, source)
         if self._drawing_active:
             self._paint_drawing_cursor(painter)
         else:
@@ -156,6 +202,11 @@ class FullscreenMagnifierWindow(QWidget):
 
     def mousePressEvent(self, event) -> None:
         if self._drawing_active and event.button() == Qt.MouseButton.LeftButton:
+            if self.drawing_settings.default_tool == TEXT_TOOL:
+                point = self._window_to_screen_point(event.position())
+                self._text_editor.request(point, self._document.text_shape_at(point))
+                event.accept()
+                return
             if self.drawing_settings.default_tool == "eraser" and self.eraser_settings.mode != "pixel":
                 self._erasing = True
                 self._erase_at(event.position())
@@ -219,6 +270,8 @@ class FullscreenMagnifierWindow(QWidget):
         if self._closing:
             event.accept()
             return
+        # Zooming would leave an open text box at the old magnification.
+        self._text_editor.commit()
         steps = event.angleDelta().y() / 120
         if steps:
             self._active_scale = self._clamp_scale(self._active_scale + steps * self.WHEEL_SCALE_STEP)
@@ -316,6 +369,7 @@ class FullscreenMagnifierWindow(QWidget):
             self._drawing_cursor = QPointF(cursor)
             self._raise_drawing_toolbar()
         if not active:
+            self._text_editor.commit()
             self._drawing = False
             self._erasing = False
             self._tool.cancel()
@@ -332,6 +386,8 @@ class FullscreenMagnifierWindow(QWidget):
         return self._drawing_active
 
     def set_drawing_settings(self, settings: DrawingSettings) -> None:
+        if settings.default_tool != TEXT_TOOL:
+            self._text_editor.commit()
         self.drawing_settings = settings
         if not self._drawing:
             self._tool = create_tool(self._effective_drawing_settings())
@@ -370,6 +426,26 @@ class FullscreenMagnifierWindow(QWidget):
         screen_x = self._screen_rect.left() + image_x * self._screen_rect.width() / max(1, self._screen_image.width())
         screen_y = self._screen_rect.top() + image_y * self._screen_rect.height() / max(1, self._screen_image.height())
         return QPoint(round(screen_x), round(screen_y))
+
+    def _screen_to_window_point(self, point: QPoint) -> QPointF:
+        """Inverse of _window_to_screen_point."""
+        source = self._source_rect()
+        if source.isNull() or self._screen_image.isNull():
+            return QPointF(point - self._screen_rect.topLeft())
+        image_x = (point.x() - self._screen_rect.left()) * self._screen_image.width() / max(1, self._screen_rect.width())
+        image_y = (point.y() - self._screen_rect.top()) * self._screen_image.height() / max(1, self._screen_rect.height())
+        return QPointF(
+            (image_x - source.left()) * self.width() / max(1.0, source.width()),
+            (image_y - source.top()) * self.height() / max(1.0, source.height()),
+        )
+
+    def _view_zoom(self) -> float:
+        """Window pixels per screen pixel at the current magnification."""
+        source = self._source_rect()
+        if source.isNull() or self._screen_image.isNull():
+            return 1.0
+        ratio = self._screen_image.width() / max(1, self._screen_rect.width())
+        return self.width() / max(1.0, source.width()) * ratio
 
     def _paint_magnified_shape(self, painter: QPainter, shape: Shape, source: QRectF) -> None:
         transformed = self._shape_to_window(shape, source)
@@ -435,6 +511,10 @@ class FullscreenMagnifierWindow(QWidget):
             self.setCursor(Qt.CursorShape.BlankCursor)
 
     def _raise_drawing_toolbar(self) -> None:
+        if self._text_editor.is_editing():
+            # Raising the toolbar activates it, which would take the
+            # keyboard away from the text box being typed in.
+            return
         self.bus.publish("drawing.toolbar.raise")
 
     def _shape_to_window(self, shape: Shape, source: QRectF) -> Shape | None:
@@ -450,9 +530,13 @@ class FullscreenMagnifierWindow(QWidget):
             image_y = (point.y() - self._screen_rect.top()) * ratio_y
             points.append(QPoint(round((image_x - source.left()) * scale_x), round((image_y - source.top()) * scale_y)))
         scale = max(0.2, (ratio_x * scale_x + ratio_y * scale_y) / 2)
+        if shape.shape_type == ShapeType.TEXT:
+            return replace(shape, points=points, font_size=max(1, round(shape.font_size * scale)))
         return replace(shape, points=points, stroke_width=max(1, round(shape.stroke_width * scale)))
 
     def _finish_drawings(self) -> None:
+        self._text_editor.commit()
+        self._text_preview = None
         was_drawing_active = self._drawing_active
         self._commit_preview_shape()
         if self.settings.keep_drawings_on_close:

@@ -27,10 +27,53 @@ from drawing.events import PointerEvent
 from drawing.geometry import pen_style_for_name
 from drawing.renderer import ShapeRenderer
 from drawing.shapes import Shape
+from drawing.text import TEXT_TOOL
 from drawing.tools import DrawingTool, create_tool
 from core.localization import tr
 from ui.annotation_toolbar import AnnotationToolbar
+from ui.text_input import TextEditor, TextHost
 from utils.winapi import set_click_through
+
+
+class _PinnedTextHost(TextHost):
+    """Text tool in a pinned window's annotation mode: shapes are in the
+    captured image's pixels and shown at the window's zoom."""
+
+    def __init__(self, window: "PinnedWindow") -> None:
+        self.window = window
+
+    def to_screen(self, point: QPoint) -> QPoint:
+        return self.window.mapToGlobal(self.window._image_to_window_point(point))
+
+    def to_document(self, point: QPoint) -> QPoint:
+        return self.window._window_to_image_point(self.window.mapFromGlobal(point))
+
+    def zoom(self) -> float:
+        target = self.window._image_target_rect()
+        return target.width() / max(1, self.window._image.width())
+
+    def add_text(self, shape: Shape) -> None:
+        self.window._document.add_shape(shape)
+        self._changed()
+
+    def replace_text(self, old: Shape, new: Shape | None) -> None:
+        self.window._document.replace_shape(old, new)
+        self._changed()
+
+    def refresh(self, dirty: QRect) -> None:
+        self.window.update()
+
+    def set_preview(self, preview: Shape | None, dirty: QRect) -> None:
+        self.window._text_preview = preview
+        self.window.update()
+
+    def editing_changed(self, active: bool) -> None:
+        if not active and self.window.isVisible():
+            self.window._activate_for_keyboard()
+
+    def _changed(self) -> None:
+        self.window._sync_toolbar_state()
+        self.window.update()
 
 
 class PinnedWindow(QWidget):
@@ -64,6 +107,7 @@ class PinnedWindow(QWidget):
         self._renderer = ShapeRenderer()
         self._tool: DrawingTool | None = None
         self._preview: Shape | None = None
+        self._text_preview: Shape | None = None
         self._erasing = False
         self._drag_pos: QPoint | None = None
         self._shortcut_settings = shortcut_settings or DrawingShortcutSettings(enabled=False, keys={})
@@ -93,6 +137,7 @@ class PinnedWindow(QWidget):
         self._escape_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
         self._escape_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self._escape_shortcut.activated.connect(self._escape_pressed)
+        self._text_editor = TextEditor(_PinnedTextHost(self))
 
     def _setup_window(self) -> None:
         self.setWindowTitle(tr("pinned.title"))
@@ -139,6 +184,7 @@ class PinnedWindow(QWidget):
             self._position_toolbar()
 
     def closeEvent(self, event) -> None:
+        self._text_editor.close()
         self._toolbar.close()
         super().closeEvent(event)
 
@@ -150,6 +196,11 @@ class PinnedWindow(QWidget):
     def mousePressEvent(self, event) -> None:
         self._activate_for_keyboard()
         if self._annotation_mode and event.button() == Qt.MouseButton.LeftButton:
+            if self._current_tool == TEXT_TOOL:
+                point = self._window_to_image_point(event.position().toPoint())
+                self._text_editor.request(point, self._document.text_shape_at(point))
+                event.accept()
+                return
             if self._current_tool == "eraser":
                 if self._eraser_settings.mode == "pixel":
                     self._tool = create_tool(self._active_drawing_settings())
@@ -329,6 +380,8 @@ class PinnedWindow(QWidget):
         menu.exec(event.globalPos())
 
     def set_zoom(self, zoom: float) -> None:
+        # Zooming would leave an open text box at the old size and place.
+        self._text_editor.commit()
         self._zoom = min(self._settings.max_zoom, max(self._settings.min_zoom, zoom))
         self.resize(self._scaled_size())
         self.update()
@@ -342,6 +395,7 @@ class PinnedWindow(QWidget):
     def set_annotation_mode(self, enabled: bool) -> None:
         self._annotation_mode = enabled and not self._click_through
         if not self._annotation_mode:
+            self._text_editor.commit()
             self._erasing = False
             if self._tool is not None:
                 self._tool.cancel()
@@ -355,6 +409,8 @@ class PinnedWindow(QWidget):
         self.update()
 
     def set_annotation_tool(self, tool: str) -> None:
+        if tool != TEXT_TOOL:
+            self._text_editor.commit()
         self._current_tool = tool
         self._erasing = False
         if self._tool is not None:
@@ -398,6 +454,7 @@ class PinnedWindow(QWidget):
         self.update(self._image_rect_to_window(dirty) if not dirty.isNull() else self.rect())
 
     def annotated_image(self) -> QImage:
+        self._text_editor.commit()
         result = self._image.convertToFormat(QImage.Format.Format_ARGB32)
         painter = QPainter(result)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -443,7 +500,7 @@ class PinnedWindow(QWidget):
         self.setFocus(Qt.FocusReason.MouseFocusReason)
 
     def _paint_annotations(self, painter: QPainter, target: QRect) -> None:
-        if self._document.is_empty() and self._preview is None:
+        if self._document.is_empty() and self._preview is None and self._text_preview is None:
             return
         painter.save()
         scale_x = target.width() / max(1, self._image.width())
@@ -454,6 +511,8 @@ class PinnedWindow(QWidget):
             self._renderer.paint_shape(painter, shape)
         if self._preview is not None:
             self._renderer.paint_shape(painter, self._preview)
+        if self._text_preview is not None:
+            self._renderer.paint_shape(painter, self._text_preview)
         painter.restore()
 
     def _pointer_event(self, event) -> PointerEvent:
@@ -471,6 +530,14 @@ class PinnedWindow(QWidget):
         image_x = round((x - target.left()) * self._image.width() / max(1, target.width()))
         image_y = round((y - target.top()) * self._image.height() / max(1, target.height()))
         return QPoint(image_x, image_y)
+
+    def _image_to_window_point(self, point: QPoint) -> QPoint:
+        """Inverse of _window_to_image_point (without its clamping)."""
+        target = self._image_target_rect()
+        return QPoint(
+            target.left() + round(point.x() * target.width() / max(1, self._image.width())),
+            target.top() + round(point.y() * target.height() / max(1, self._image.height())),
+        )
 
     def _image_rect_to_window(self, rect: QRect) -> QRect:
         target = self._image_target_rect()

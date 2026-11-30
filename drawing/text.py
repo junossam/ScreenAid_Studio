@@ -21,7 +21,9 @@ def font_size_for_width(width: int) -> int:
 def text_font(pixel_size: int) -> QFont:
     font = QFont()
     font.setFamilies(TEXT_FONT_FAMILIES)
-    font.setPixelSize(max(MIN_FONT_PX, min(MAX_FONT_PX, int(pixel_size))))
+    # Only a sanity clamp: magnified views (F, pinned zoom) legitimately
+    # show text far above MAX_FONT_PX, which bounds the stored text size.
+    font.setPixelSize(max(4, min(2000, int(round(pixel_size)))))
     font.setBold(True)
     return font
 

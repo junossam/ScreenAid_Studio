@@ -29,6 +29,7 @@ class AnnotationToolbar(FloatingToolWindow):
         ("ellipse", "tool.ellipse"),
         ("stamp_star", "tool.stamp"),
         ("eraser", "tool.eraser"),
+        ("text", "tool.text"),
     )
     COLORS = ("#ff3b30", "#ffcc00", "#34c759", "#0a84ff", "#ffffff", "#1c1c1e")
     WIDTHS = (2, 4, 8, 14)
@@ -95,7 +96,6 @@ class AnnotationToolbar(FloatingToolWindow):
 
     def apply_tool_shortcut(self, tool: str) -> None:
         if tool not in dict(self.TOOLS) and not tool.startswith("stamp_"):
-            # e.g. the text tool, which pinned-window annotation has no box for.
             return
         # Repeating the stamp or eraser key cycles stamp types / eraser modes.
         if tool == "stamp_star":

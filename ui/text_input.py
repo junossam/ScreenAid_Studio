@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QToolButton, QWidget
 
@@ -181,6 +181,11 @@ class TextInputBox(QWidget):
         self._color = DEFAULT_TEXT_COLOR
         self._font_size = DEFAULT_TEXT_SIZE
         self._bubble = BUBBLE_NONE
+        # Screen pixels per document pixel: 1 on the full-screen overlay,
+        # the zoom factor in the magnifier or a zoomed pinned window. The
+        # box shows text at the size it will appear on that surface, while
+        # font_size() stays in document pixels.
+        self._zoom = 1.0
         self._anchor = QPoint()
         self._frame = QRect()
         self._finishing = False
@@ -218,8 +223,10 @@ class TextInputBox(QWidget):
         font_size: int,
         text: str = "",
         bubble: str = BUBBLE_NONE,
+        zoom: float = 1.0,
     ) -> None:
         self._finishing = False
+        self._zoom = max(0.05, float(zoom))
         self._anchor = QPoint(text_top_left)
         self._color = color
         self._font_size = font_size
@@ -248,10 +255,11 @@ class TextInputBox(QWidget):
     def bubble(self) -> str:
         return self._bubble
 
-    def text_box(self) -> QRect:
-        """Where the typed text sits on screen (global Qt coordinates);
-        while empty, the size of a few characters."""
-        return text_rect(self.text() or "M" * self.MIN_WIDTH_CHARS, self._anchor, self._font_size)
+    def zoom(self) -> float:
+        return self._zoom
+
+    def _display_size(self) -> float:
+        return self._font_size * self._zoom
 
     def text(self) -> str:
         return self.editor.toPlainText()
@@ -305,7 +313,7 @@ class TextInputBox(QWidget):
         self.editor.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _apply_style(self) -> None:
-        font = text_font(self._font_size)
+        font = text_font(self._display_size())
         self.editor.setFont(font)
         self.editor.document().setDefaultFont(font)
         self.editor.setStyleSheet(
@@ -319,10 +327,11 @@ class TextInputBox(QWidget):
         text = self.editor.toPlainText() or "M" * self.MIN_WIDTH_CHARS
         if text.endswith("\n"):
             text += "M"
-        size = text_rect(text, QPoint(), self._font_size).size()
-        width = max(size.width(), text_rect("M" * self.MIN_WIDTH_CHARS, QPoint(), self._font_size).width())
+        display = self._display_size()
+        size = text_rect(text, QPoint(), display).size()
+        width = max(size.width(), text_rect("M" * self.MIN_WIDTH_CHARS, QPoint(), display).width())
         # A little slack on the right so the caret never scrolls the text.
-        inner = QSize(width + self._font_size, size.height() + 2)
+        inner = QSize(width + round(display), size.height() + 2)
         frame_size = QSize(inner.width() + self.PADDING * 2, inner.height() + self.PADDING * 2)
         bar_size = self.bar.sizeHint()
         bar_above = self._bar_fits_above(bar_size.height())
@@ -424,243 +433,257 @@ class TailHandle(QWidget):
             event.accept()
 
 
-class TextInputService(Service):
-    """Text tool for the full-screen drawing overlay.
+class TextStyleMemory:
+    """Text color, size and bubble that the next new text starts with.
 
-    drawing.controller publishes drawing.text.request when the text tool is
-    clicked. On empty space this opens a TextInputBox there; on an existing
-    text it reopens that text for editing (hidden on the overlay meanwhile).
-    Enter or the done button commits (Shift+Enter adds a line), Esc or the
-    cancel button cancels, clicking somewhere else commits (the next click
-    starts a new box), and leaving the text tool or drawing mode commits.
+    One instance (TEXT_STYLE) is shared by every surface that has a text
+    tool (overlay, magnifier, pinned windows) so they all honor the same
+    settings and "remember last" choice."""
 
-    Text color and size come from the box's own menu, not from the drawing
-    pen, and the last choice is remembered for the next new text. The menu
-    can also turn the text into a speech bubble (rounded, oval or cloud);
-    a yellow TailHandle then sets where the tail points, and the bubble is
-    previewed on the overlay while typing. A new text goes into the shared
-    drawing document as a TEXT shape; an edited one replaces the original in
-    one undoable step.
-    """
-
-    EXCLUSION_SOURCE = "drawing_text"
-    TAIL_EXCLUSION_SOURCE = "drawing_text_tail"
-
-    def __init__(self, bus: EventBus, settings: TextToolSettings | None = None) -> None:
-        self.bus = bus
-        self.settings = settings or TextToolSettings(
+    def __init__(self) -> None:
+        self.settings = TextToolSettings(
             color=DEFAULT_TEXT_COLOR,
             font_size=DEFAULT_TEXT_SIZE,
             bubble=BUBBLE_NONE,
             remember_last=True,
         )
-        self._box: TextInputBox | None = None
-        self._coordinates = self._create_coordinate_mapper()
-        self._color = DEFAULT_TEXT_COLOR
-        self._font_size = DEFAULT_TEXT_SIZE
-        self._bubble = BUBBLE_NONE
-        self._apply_defaults()
-        self._opacity = 255
-        self._tail: QPoint | None = None
-        self._handle: TailHandle | None = None
-        self._preview: Shape | None = None
-        self._editing_shape: Shape | None = None
-        self._subscriptions: list[Subscription] = []
+        self.color = DEFAULT_TEXT_COLOR
+        self.font_size = DEFAULT_TEXT_SIZE
+        self.bubble = BUBBLE_NONE
 
-    def start(self) -> None:
-        if self._subscriptions:
-            return
-        if self._box is None:
-            self._box = TextInputBox()
-            self._box.committed.connect(self._committed)
-            self._box.cancelled.connect(self._cancelled)
-            self._box.style_changed.connect(self._remember_style)
-            self._box.geometry_changed.connect(self._box_changed)
-            self._box.bubble_changed.connect(self._bubble_changed)
-        if self._handle is None:
-            self._handle = TailHandle()
-            self._handle.moved.connect(self._tail_moved)
-            self._handle.drag_started.connect(
-                lambda: self.bus.publish("mouse.blocking.suspended", suspended=True)
-            )
-            self._handle.drag_finished.connect(self._tail_drag_finished)
-        self._subscriptions = [
-            self.bus.subscribe("drawing.text.request", self._request),
-            self.bus.subscribe("drawing.tool.changed", self._tool_changed),
-            self.bus.subscribe("drawing.mode.changed", self._mode_changed),
-            self.bus.subscribe("app.pause.changed", self._pause_changed),
-            self.bus.subscribe("settings.saved", self._settings_saved),
-        ]
-
-    def _apply_defaults(self) -> None:
+    def apply_settings(self, settings: TextToolSettings) -> None:
         """Start the next new text with the configured color, size and
         bubble (settings tab), discarding anything remembered."""
-        color = QColor(self.settings.color)
-        self._color = color.name() if color.isValid() else DEFAULT_TEXT_COLOR
-        self._font_size = self.settings.font_size
-        self._bubble = self.settings.bubble if self.settings.bubble in BUBBLE_STYLES else BUBBLE_NONE
+        self.settings = settings
+        color = QColor(settings.color)
+        self.color = color.name() if color.isValid() else DEFAULT_TEXT_COLOR
+        self.font_size = settings.font_size
+        self.bubble = settings.bubble if settings.bubble in BUBBLE_STYLES else BUBBLE_NONE
 
-    def _settings_saved(self, event: Event) -> None:
-        settings = getattr(event.payload.get("settings"), "text_tool", None)
-        if isinstance(settings, TextToolSettings):
-            self.settings = settings
-            self._apply_defaults()
+    def remember_style(self, color: str, font_size: int) -> None:
+        if self.settings.remember_last:
+            self.color = color
+            self.font_size = font_size
 
-    def stop(self) -> None:
-        for subscription in self._subscriptions:
-            self.bus.unsubscribe(subscription)
-        self._subscriptions.clear()
-        self._commit()
-        if self._box is not None:
-            self._box.close()
-        if self._handle is not None:
-            self._handle.close()
+    def remember_bubble(self, bubble: str) -> None:
+        if self.settings.remember_last:
+            self.bubble = bubble
+
+
+TEXT_STYLE = TextStyleMemory()
+
+
+class TextHost:
+    """What a TextEditor needs from the surface it types on.
+
+    Shapes live in the surface's document coordinates (global screen
+    coordinates on the overlay and in the magnifier, image pixels in a
+    pinned window); the box and tail handle live in global screen
+    coordinates. Subclasses override the mapping and storage; the defaults
+    are the identity mapping and no-ops."""
+
+    def to_screen(self, point: QPoint) -> QPoint:
+        return QPoint(point)
+
+    def to_document(self, point: QPoint) -> QPoint:
+        return QPoint(point)
+
+    def zoom(self) -> float:
+        return 1.0
+
+    def add_text(self, shape: Shape) -> None:
+        raise NotImplementedError
+
+    def replace_text(self, old: Shape, new: Shape | None) -> None:
+        raise NotImplementedError
+
+    def refresh(self, dirty: QRect) -> None:
+        """Repaint a document area (an edited text was hidden/shown)."""
+
+    def set_preview(self, preview: Shape | None, dirty: QRect) -> None:
+        """Show (or clear) the bubble preview drawn under the text box."""
+
+    def editing_changed(self, active: bool) -> None:
+        """A text box opened or closed."""
+
+    def window_area_changed(self, name: str, window: QWidget | None) -> None:
+        """The text box ("box") or tail handle ("tail") moved, appeared
+        (window) or disappeared (None)."""
+
+    def tail_drag_changed(self, dragging: bool) -> None:
+        """The tail handle started or stopped being dragged."""
+
+
+class TextEditor(QObject):
+    """Text tool behavior shared by every surface (see TextHost).
+
+    request() on empty space opens a TextInputBox there; on an existing
+    text it reopens that text for editing (hidden meanwhile). Enter or the
+    done button commits (Shift+Enter adds a line), Esc or the cancel button
+    cancels, a click somewhere else commits (the next click starts a new
+    box). Color, size and speech bubble come from the box's own menu, not
+    from the drawing pen; the bubble's tail target is set by dragging a
+    yellow TailHandle, and the bubble is previewed while typing. A new text
+    is added as a TEXT shape; an edited one replaces the original.
+    """
+
+    def __init__(self, host: TextHost, style: TextStyleMemory | None = None) -> None:
+        super().__init__()
+        self.host = host
+        self.style = style or TEXT_STYLE
+        self.box = TextInputBox()
+        self.handle = TailHandle()
+        self._top_left = QPoint()
+        self._opacity = 255
+        self._tail: QPoint | None = None
+        self._preview: Shape | None = None
+        self._editing_shape: Shape | None = None
+        self.box.committed.connect(self._committed)
+        self.box.cancelled.connect(self._cancelled)
+        self.box.style_changed.connect(self._style_changed)
+        self.box.geometry_changed.connect(self._box_changed)
+        self.box.bubble_changed.connect(self._bubble_changed)
+        self.handle.moved.connect(self._tail_moved)
+        self.handle.drag_started.connect(lambda: self.host.tail_drag_changed(True))
+        self.handle.drag_finished.connect(self._tail_drag_finished)
+
+    # -- public API ----------------------------------------------------------
 
     def is_editing(self) -> bool:
-        return self._box is not None and self._box.isVisible()
+        return self.box.isVisible()
 
-    def _request(self, event: Event) -> None:
-        if self._box is None:
-            return
+    def request(self, position: QPoint, shape: Shape | None = None) -> None:
+        """A click with the text tool at document point `position`, on
+        `shape` if it hit an existing text."""
         if self.is_editing():
             # A click outside the open box finishes it; the next click
             # starts a new one (or reopens the text under it).
-            self._commit()
+            self.commit()
             return
-        shape = event.payload.get("shape")
-        if isinstance(shape, Shape):
-            self._edit_existing(shape)
+        zoom = self.host.zoom()
+        if shape is not None:
+            self._editing_shape = shape
+            self._opacity = shape.stroke_opacity
+            self._tail = QPoint(shape.points[2]) if shape.bubble and len(shape.points) > 2 else None
+            self._top_left = QPoint(shape.points[0])
+            shape.is_visible = False
+            self.host.refresh(shape.bounds())
+            self.box.open_at(
+                self.host.to_screen(self._top_left),
+                shape.stroke_color,
+                shape.font_size or self.style.font_size,
+                shape.text,
+                shape.bubble,
+                zoom,
+            )
         else:
-            position = event.payload.get("position")
-            if not isinstance(position, QPoint):
-                return
             self._editing_shape = None
             self._opacity = 255
             self._tail = None
             # Clicking puts the middle of the first line on the pointer,
             # which is where people expect the caret to appear.
-            line_height = text_rect("M", QPoint(), self._font_size).height()
-            top_left = QPoint(position.x(), position.y() - line_height // 2)
-            self._box.open_at(top_left, self._color, self._font_size, bubble=self._bubble)
-        self.bus.publish("drawing.text.editing", active=True)
+            line_height = text_rect("M", QPoint(), self.style.font_size).height()
+            self._top_left = QPoint(position.x(), position.y() - line_height // 2)
+            self.box.open_at(
+                self.host.to_screen(self._top_left),
+                self.style.color,
+                self.style.font_size,
+                bubble=self.style.bubble,
+                zoom=zoom,
+            )
+        self.host.editing_changed(True)
         self._box_changed()
 
-    def _edit_existing(self, shape: Shape) -> None:
-        self._editing_shape = shape
-        self._opacity = shape.stroke_opacity
-        self._tail = QPoint(shape.points[2]) if shape.bubble and len(shape.points) > 2 else None
-        shape.is_visible = False
-        self.bus.publish("drawing.document.changed", dirty=shape.bounds())
-        self._box.open_at(
-            QPoint(shape.points[0]),
-            shape.stroke_color,
-            shape.font_size or self._font_size,
-            shape.text,
-            shape.bubble,
+    def commit(self) -> None:
+        if self.is_editing():
+            self.box.commit()
+
+    def cancel(self) -> None:
+        if self.is_editing():
+            self.box.cancel()
+
+    def close(self) -> None:
+        self.commit()
+        self.box.close()
+        self.handle.close()
+
+    # -- internals -------------------------------------------------------------
+
+    def _current_shape(self, text: str) -> Shape:
+        box = self.box
+        return text_shape(
+            text,
+            self._top_left,
+            box.color(),
+            self._opacity,
+            box.font_size(),
+            box.bubble(),
+            self._tail if box.bubble() else None,
         )
 
-    def _remember_style(self, color: str, font_size: int) -> None:
-        if self.settings.remember_last:
-            self._color = color
-            self._font_size = font_size
+    def _style_changed(self, color: str, font_size: int) -> None:
+        self.style.remember_style(color, font_size)
         self._update_preview()
 
     def _bubble_changed(self, bubble: str) -> None:
-        if self.settings.remember_last:
-            self._bubble = bubble
+        self.style.remember_bubble(bubble)
         self._box_changed()
 
     def _box_changed(self) -> None:
-        if not self.is_editing() or self._box is None:
+        if not self.is_editing():
             return
-        bubble = self._box.bubble()
+        bubble = self.box.bubble()
         if bubble and self._tail is None:
-            self._tail = default_tail(body_rect(bubble, self._box.text_box(), self._box.font_size()))
+            text_box = text_rect(self.box.text() or "M" * self.box.MIN_WIDTH_CHARS, self._top_left, self.box.font_size())
+            self._tail = default_tail(body_rect(bubble, text_box, self.box.font_size()))
         self._update_handle()
         self._update_preview()
-        self._publish_exclusion()
+        self.host.window_area_changed("box", self.box)
 
     def _tail_moved(self, tip: QPoint) -> None:
-        self._tail = QPoint(tip)
+        self._tail = self.host.to_document(tip)
         self._update_preview()
-        self._publish_tail_exclusion()
+        self.host.window_area_changed("tail", self.handle)
 
     def _tail_drag_finished(self) -> None:
-        self.bus.publish("mouse.blocking.suspended", suspended=False)
-        self._publish_tail_exclusion()
+        self.host.tail_drag_changed(False)
+        self.host.window_area_changed("tail", self.handle)
         # Give the caret back to the text box after dragging.
-        if self._box is not None and self._box.isVisible():
-            self._box.activateWindow()
-            self._box.editor.setFocus(Qt.FocusReason.OtherFocusReason)
+        if self.box.isVisible():
+            self.box.activateWindow()
+            self.box.editor.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _update_handle(self) -> None:
-        if self._handle is None or self._box is None:
-            return
-        if self.is_editing() and self._box.bubble() and self._tail is not None:
-            self._handle.place_at(self._tail)
-            if not self._handle.isVisible():
-                self._handle.show()
-            self._handle.raise_()
+        if self.is_editing() and self.box.bubble() and self._tail is not None:
+            self.handle.place_at(self.host.to_screen(self._tail))
+            if not self.handle.isVisible():
+                self.handle.show()
+            self.handle.raise_()
+            self.host.window_area_changed("tail", self.handle)
         else:
-            self._handle.hide()
-        self._publish_tail_exclusion()
+            self.handle.hide()
+            self.host.window_area_changed("tail", None)
 
     def _update_preview(self) -> None:
-        """Bubble preview on the overlay while typing. The text itself is
-        shown by the text box, so the preview carries no text."""
+        """Bubble preview under the text box while typing. The text itself
+        is shown by the text box, so the preview carries no text."""
         old = self._preview
         self._preview = None
-        if self.is_editing() and self._box is not None and self._box.bubble():
-            box = self._box
-            shape = text_shape(
-                box.text() or "M" * box.MIN_WIDTH_CHARS,
-                box.text_top_left(),
-                box.color(),
-                self._opacity,
-                box.font_size(),
-                box.bubble(),
-                self._tail,
-            )
+        if self.is_editing() and self.box.bubble():
+            shape = self._current_shape(self.box.text() or "M" * self.box.MIN_WIDTH_CHARS)
             self._preview = replace(shape, text="")
         if self._preview is not None:
             dirty = self._preview.bounds()
             if old is not None:
                 dirty = dirty.united(old.bounds())
-            self.bus.publish("drawing.preview.changed", preview=self._preview, dirty=dirty)
+            self.host.set_preview(self._preview, dirty)
         elif old is not None:
-            self.bus.publish("drawing.preview.cleared", dirty=old.bounds())
-
-    def _tool_changed(self, event: Event) -> None:
-        if event.payload.get("tool") != TEXT_TOOL:
-            self._commit()
-
-    def _mode_changed(self, event: Event) -> None:
-        if bool(event.payload.get("pass_through", True)):
-            self._commit()
-
-    def _pause_changed(self, event: Event) -> None:
-        if bool(event.payload.get("paused", False)):
-            self._commit()
-
-    def _commit(self) -> None:
-        if self.is_editing() and self._box is not None:
-            self._box.commit()
+            self.host.set_preview(None, old.bounds())
 
     def _committed(self, text: str) -> None:
-        box = self._box
         old = self._editing_shape
         self._editing_shape = None
-        new = None
-        if box is not None and text.strip():
-            new = text_shape(
-                text.rstrip("\n"),
-                box.text_top_left(),
-                box.color(),
-                self._opacity,
-                box.font_size(),
-                box.bubble(),
-                self._tail if box.bubble() else None,
-            )
+        new = self._current_shape(text.rstrip("\n")) if text.strip() else None
         if old is not None:
             old.is_visible = True
             unchanged = (
@@ -672,11 +695,11 @@ class TextInputService(Service):
                 and new.points == old.points
             )
             if unchanged:
-                self.bus.publish("drawing.document.changed", dirty=old.bounds())
+                self.host.refresh(old.bounds())
             else:
-                self.bus.publish("drawing.shape.replace", old=old, new=new)
+                self.host.replace_text(old, new)
         elif new is not None:
-            self.bus.publish("drawing.shape.commit", shape=new)
+            self.host.add_text(new)
         self._closed()
 
     def _cancelled(self) -> None:
@@ -684,35 +707,53 @@ class TextInputService(Service):
         self._editing_shape = None
         if old is not None:
             old.is_visible = True
-            self.bus.publish("drawing.document.changed", dirty=old.bounds())
+            self.host.refresh(old.bounds())
         self._closed()
 
     def _closed(self) -> None:
         self._update_preview()
         self._update_handle()
-        self.bus.publish("mouse.input_exclusion.changed", source=self.EXCLUSION_SOURCE, rect=None)
-        self.bus.publish("drawing.text.editing", active=False)
+        self.host.window_area_changed("box", None)
+        self.host.editing_changed(False)
 
-    @staticmethod
-    def _create_coordinate_mapper():
-        try:
-            from overlay.coordinates import ScreenCoordinateMapper
-        except (AttributeError, OSError, ImportError):
-            return None
-        return ScreenCoordinateMapper()
 
-    def _publish_exclusion(self) -> None:
-        if not self.is_editing() or self._box is None:
-            return
-        self._publish_window_exclusion(self.EXCLUSION_SOURCE, self._box)
+class _OverlayTextHost(TextHost):
+    """Full-screen drawing overlay: document = global screen coordinates;
+    everything goes through the event bus. The box and handle are excluded
+    from the mouse hook's blocking so they can be clicked in drawing mode."""
 
-    def _publish_tail_exclusion(self) -> None:
-        if self._handle is not None and self._handle.isVisible():
-            self._publish_window_exclusion(self.TAIL_EXCLUSION_SOURCE, self._handle)
+    EXCLUSION_SOURCES = {"box": "drawing_text", "tail": "drawing_text_tail"}
+
+    def __init__(self, bus: EventBus) -> None:
+        self.bus = bus
+        self._coordinates = self._create_coordinate_mapper()
+
+    def add_text(self, shape: Shape) -> None:
+        self.bus.publish("drawing.shape.commit", shape=shape)
+
+    def replace_text(self, old: Shape, new: Shape | None) -> None:
+        self.bus.publish("drawing.shape.replace", old=old, new=new)
+
+    def refresh(self, dirty: QRect) -> None:
+        self.bus.publish("drawing.document.changed", dirty=dirty)
+
+    def set_preview(self, preview: Shape | None, dirty: QRect) -> None:
+        if preview is None:
+            self.bus.publish("drawing.preview.cleared", dirty=dirty)
         else:
-            self.bus.publish("mouse.input_exclusion.changed", source=self.TAIL_EXCLUSION_SOURCE, rect=None)
+            self.bus.publish("drawing.preview.changed", preview=preview, dirty=dirty)
 
-    def _publish_window_exclusion(self, source: str, window: QWidget) -> None:
+    def editing_changed(self, active: bool) -> None:
+        self.bus.publish("drawing.text.editing", active=active)
+
+    def tail_drag_changed(self, dragging: bool) -> None:
+        self.bus.publish("mouse.blocking.suspended", suspended=dragging)
+
+    def window_area_changed(self, name: str, window: QWidget | None) -> None:
+        source = self.EXCLUSION_SOURCES[name]
+        if window is None or not window.isVisible():
+            self.bus.publish("mouse.input_exclusion.changed", source=source, rect=None)
+            return
         rect = QRect(window.frameGeometry())
         if self._coordinates is not None:
             try:
@@ -724,3 +765,94 @@ class TextInputService(Service):
             source=source,
             rect=(rect.left(), rect.top(), rect.right() + 1, rect.bottom() + 1),
         )
+
+    @staticmethod
+    def _create_coordinate_mapper():
+        try:
+            from overlay.coordinates import ScreenCoordinateMapper
+        except (AttributeError, OSError, ImportError):
+            return None
+        return ScreenCoordinateMapper()
+
+
+class TextInputService(Service):
+    """Text tool for the full-screen drawing overlay (see TextEditor).
+
+    drawing.controller publishes drawing.text.request when the text tool is
+    clicked. Leaving the text tool or drawing mode, or pausing, commits the
+    open text. Also keeps the shared TEXT_STYLE in step with the settings.
+    """
+
+    def __init__(self, bus: EventBus, settings: TextToolSettings | None = None) -> None:
+        self.bus = bus
+        self.style = TEXT_STYLE
+        # The app builds this service once, at start-up, from the saved
+        # settings; that also (re)sets what every other surface starts with.
+        self.style.apply_settings(
+            settings
+            or TextToolSettings(color=DEFAULT_TEXT_COLOR, font_size=DEFAULT_TEXT_SIZE, bubble=BUBBLE_NONE, remember_last=True)
+        )
+        self.settings = self.style.settings
+        self._editor: TextEditor | None = None
+        self._subscriptions: list[Subscription] = []
+
+    def start(self) -> None:
+        if self._subscriptions:
+            return
+        if self._editor is None:
+            self._editor = TextEditor(_OverlayTextHost(self.bus), self.style)
+        self._subscriptions = [
+            self.bus.subscribe("drawing.text.request", self._request),
+            self.bus.subscribe("drawing.tool.changed", self._tool_changed),
+            self.bus.subscribe("drawing.mode.changed", self._mode_changed),
+            self.bus.subscribe("app.pause.changed", self._pause_changed),
+            self.bus.subscribe("settings.saved", self._settings_saved),
+        ]
+
+    def stop(self) -> None:
+        for subscription in self._subscriptions:
+            self.bus.unsubscribe(subscription)
+        self._subscriptions.clear()
+        if self._editor is not None:
+            self._editor.close()
+
+    def is_editing(self) -> bool:
+        return self._editor is not None and self._editor.is_editing()
+
+    # Kept for tests and callers that reach into the editor's widgets.
+    @property
+    def _box(self) -> TextInputBox | None:
+        return self._editor.box if self._editor is not None else None
+
+    @property
+    def _handle(self) -> TailHandle | None:
+        return self._editor.handle if self._editor is not None else None
+
+    def _tail_moved(self, tip: QPoint) -> None:
+        if self._editor is not None:
+            self._editor._tail_moved(tip)
+
+    def _settings_saved(self, event: Event) -> None:
+        settings = getattr(event.payload.get("settings"), "text_tool", None)
+        if isinstance(settings, TextToolSettings):
+            self.style.apply_settings(settings)
+            self.settings = settings
+
+    def _request(self, event: Event) -> None:
+        position = event.payload.get("position")
+        shape = event.payload.get("shape")
+        if self._editor is None or not isinstance(position, QPoint):
+            return
+        self._editor.request(position, shape if isinstance(shape, Shape) else None)
+
+    def _tool_changed(self, event: Event) -> None:
+        if event.payload.get("tool") != TEXT_TOOL and self._editor is not None:
+            self._editor.commit()
+
+    def _mode_changed(self, event: Event) -> None:
+        if bool(event.payload.get("pass_through", True)) and self._editor is not None:
+            self._editor.commit()
+
+    def _pause_changed(self, event: Event) -> None:
+        if bool(event.payload.get("paused", False)) and self._editor is not None:
+            self._editor.commit()
