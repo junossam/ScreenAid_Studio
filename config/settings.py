@@ -309,9 +309,9 @@ class Settings:
                 show_wheel_drag=parser.getboolean("click_indicator", "show_wheel_drag", fallback=True),
                 radius=parser.getint("click_indicator", "radius", fallback=30),
                 pressed_radius=parser.getint("click_indicator", "pressed_radius", fallback=34),
-                image_size=max(16, parser.getint("click_indicator", "image_size", fallback=36)),
+                image_size=max(16, parser.getint("click_indicator", "image_size", fallback=70)),
                 image_gap=max(0, parser.getint("click_indicator", "image_gap", fallback=10)),
-                duration_ms=parser.getint("click_indicator", "duration_ms", fallback=220),
+                duration_ms=parser.getint("click_indicator", "duration_ms", fallback=600),
                 fade_ms=parser.getint("click_indicator", "fade_ms", fallback=360),
                 left_color=parser.get("click_indicator", "left_color", fallback="#ff3b30"),
                 right_color=parser.get("click_indicator", "right_color", fallback="#0a84ff"),
@@ -320,25 +320,25 @@ class Settings:
                 wheel_color=parser.get("click_indicator", "wheel_color", fallback="#ffcc00"),
                 outline_color=parser.get("click_indicator", "outline_color", fallback="#1c1c1e"),
                 color=parser.get("click_indicator", "color", fallback="#ff3b30"),
-                width=parser.getint("click_indicator", "width", fallback=3),
+                width=parser.getint("click_indicator", "width", fallback=5),
                 show_text=parser.getboolean("click_indicator", "show_text", fallback=False),
             ),
             drawing=DrawingSettings(
                 enabled=parser.getboolean("drawing", "enabled", fallback=True),
-                default_tool=parser.get("drawing", "default_tool", fallback="freehand"),
+                default_tool=parser.get("drawing", "default_tool", fallback="rectangle"),
                 pass_through_on_start=parser.getboolean("drawing", "pass_through_on_start", fallback=True),
                 show_click_effects_while_drawing=parser.getboolean(
                     "drawing", "show_click_effects_while_drawing", fallback=False
                 ),
                 confirm_clear_all=parser.getboolean("drawing", "confirm_clear_all", fallback=False),
                 undo_limit=max(1, parser.getint("drawing", "undo_limit", fallback=100)),
-                color=parser.get("drawing", "color", fallback="#00a6ff"),
+                color=parser.get("drawing", "color", fallback="#ff0000"),
                 width=parser.getint("drawing", "width", fallback=4),
                 line_style=parser.get("drawing", "line_style", fallback="solid"),
                 opacity=min(255, max(0, parser.getint("drawing", "opacity", fallback=255))),
                 smoothing=parser.getboolean("drawing", "smoothing", fallback=True),
-                toolbar_button_size=min(48, max(22, parser.getint("drawing", "toolbar_button_size", fallback=28))),
-                toolbar_x=max(0, parser.getint("drawing", "toolbar_x", fallback=20)),
+                toolbar_button_size=min(48, max(22, parser.getint("drawing", "toolbar_button_size", fallback=24))),
+                toolbar_x=max(0, parser.getint("drawing", "toolbar_x", fallback=17)),
                 toolbar_y=max(0, parser.getint("drawing", "toolbar_y", fallback=80)),
             ),
             highlighter=HighlighterSettings(
@@ -352,16 +352,16 @@ class Settings:
                 size=max(1, parser.getint("eraser", "size", fallback=24)),
             ),
             capture=CaptureSettings(
-                enabled=parser.getboolean("capture", "enabled", fallback=False),
+                enabled=parser.getboolean("capture", "enabled", fallback=True),
                 default_mode=parser.get("capture", "default_mode", fallback="region"),
                 include_annotations=parser.getboolean("capture", "include_annotations", fallback=True),
                 include_click_effects=parser.getboolean("capture", "include_click_effects", fallback=False),
-                include_cursor=parser.getboolean("capture", "include_cursor", fallback=False),
+                include_cursor=parser.getboolean("capture", "include_cursor", fallback=True),
                 copy_to_clipboard=parser.getboolean("capture", "copy_to_clipboard", fallback=True),
                 auto_save=parser.getboolean("capture", "auto_save", fallback=False),
                 open_pinned_window=parser.getboolean("capture", "open_pinned_window", fallback=False),
                 image_format=parser.get("capture", "image_format", fallback="PNG").upper(),
-                jpeg_quality=min(100, max(1, parser.getint("capture", "jpeg_quality", fallback=90))),
+                jpeg_quality=min(100, max(1, parser.getint("capture", "jpeg_quality", fallback=70))),
                 save_directory=parser.get("capture", "save_directory", fallback="captures"),
                 filename_pattern=parser.get(
                     "capture", "filename_pattern", fallback="ScreenAidStudio_{date}_{time}"
@@ -370,7 +370,7 @@ class Settings:
                 remember_last_region=parser.getboolean("capture", "remember_last_region", fallback=True),
             ),
             notification=NotificationSettings(
-                enabled=parser.getboolean("notification", "enabled", fallback=True),
+                enabled=parser.getboolean("notification", "enabled", fallback=False),
                 capture_completed=parser.getboolean(
                     "notification",
                     "capture_completed",
@@ -400,10 +400,10 @@ class Settings:
                 max_fps=min(30, max(1, parser.getint("live_view", "max_fps", fallback=30))),
             ),
             window_border=WindowBorderSettings(
-                enabled=parser.getboolean("window_border", "enabled", fallback=False),
-                color=parser.get("window_border", "color", fallback="#00a6ff"),
+                enabled=parser.getboolean("window_border", "enabled", fallback=True),
+                color=parser.get("window_border", "color", fallback="#ff5500"),
                 width=max(1, parser.getint("window_border", "width", fallback=2)),
-                style=parser.get("window_border", "style", fallback="solid"),
+                style=parser.get("window_border", "style", fallback="dashdot"),
             ),
             hotkeys=HotkeySettings(
                 values={
@@ -416,7 +416,7 @@ class Settings:
             command_mode=CommandModeSettings(
                 enabled=parser.getboolean("command_mode", "enabled", fallback=True),
                 show_hint=parser.getboolean("command_mode", "show_hint", fallback=True),
-                timeout_ms=max(500, parser.getint("command_mode", "timeout_ms", fallback=5000)),
+                timeout_ms=max(500, parser.getint("command_mode", "timeout_ms", fallback=10000)),
                 keys={
                     "toggle_overlay": parser.get("command_mode", "toggle_overlay", fallback="O"),
                     "toggle_click_effects": parser.get("command_mode", "toggle_click_effects", fallback="E"),
@@ -465,7 +465,7 @@ class Settings:
                 enabled=parser.getboolean("magnifier", "enabled", fallback=True),
                 scale=parser.getfloat("magnifier", "scale", fallback=2.0),
                 size=parser.getint("magnifier", "size", fallback=260),
-                keep_drawings_on_close=parser.getboolean("magnifier", "keep_drawings_on_close", fallback=False),
+                keep_drawings_on_close=parser.getboolean("magnifier", "keep_drawings_on_close", fallback=True),
                 dead_zone_scale=parser.getfloat("magnifier", "dead_zone_scale", fallback=0.5),
             ),
             live_zoom=LiveZoomSettings(
