@@ -7,18 +7,44 @@ New-Item -ItemType Directory -Force -Path $buildTemp | Out-Null
 $env:TEMP = $buildTemp
 $env:TMP = $buildTemp
 
+# $ErrorActionPreference does not cover a native command's exit code, so a
+# failed pip or PyInstaller run would otherwise carry on to "Build complete".
+function Assert-LastExitCode([string]$step) {
+    if ($LASTEXITCODE -ne 0) {
+        throw "$step failed (exit code $LASTEXITCODE)."
+    }
+}
+
+function Test-BuildDependencies([string]$pythonPath) {
+    # On a fresh .venv this import is expected to fail and print a traceback.
+    # Windows PowerShell 5.1 turns a native command's redirected stderr into
+    # error records, which 'Stop' would make fatal, so relax it just here.
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $pythonPath -c "import PySide6, PyInstaller" 2>$null | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+}
+
 $python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $python)) {
     py -3.13 -m venv .venv
+    Assert-LastExitCode "Creating .venv with Python 3.13 (py -3.13 -m venv .venv)"
 }
 
-& $python -c "import PySide6, PyInstaller" 2>$null
-if ($LASTEXITCODE -ne 0) {
-    & $python -m pip install --upgrade pip
-    & $python -m pip install -r requirements.txt
-    & $python -m pip install -r requirements-build.txt
-} else {
+if (Test-BuildDependencies $python) {
     Write-Host "Build dependencies already installed."
+} else {
+    Write-Host "Installing build dependencies..."
+    & $python -m pip install --upgrade pip
+    Assert-LastExitCode "Upgrading pip"
+    & $python -m pip install -r requirements.txt
+    Assert-LastExitCode "Installing requirements.txt"
+    & $python -m pip install -r requirements-build.txt
+    Assert-LastExitCode "Installing requirements-build.txt"
 }
 & $python -m PyInstaller `
     --clean `
@@ -58,6 +84,7 @@ if ($LASTEXITCODE -ne 0) {
     --exclude-module PySide6.Qt3DCore `
     --exclude-module PySide6.Qt3DRender `
     main.py
+Assert-LastExitCode "PyInstaller"
 
 $dist = Join-Path $PSScriptRoot 'dist\ScreenAidStudio'
 New-Item -ItemType Directory -Force -Path (Join-Path $dist 'config') | Out-Null
