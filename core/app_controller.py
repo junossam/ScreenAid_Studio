@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication
@@ -11,6 +13,9 @@ from application.service_container import ServiceContainer
 from config.settings import Settings
 from core.localization import configure_localization
 from services.settings.settings_manager import SettingsManager
+
+# Silent unless core.diagnostics attached a handler (developer.log opt-in).
+_LOGGER = logging.getLogger("ScreenAidStudio")
 
 
 class AppController:
@@ -26,10 +31,16 @@ class AppController:
         self.bus = self.container.event_bus
         self.dispatcher = self.container.command_dispatcher
         self.state_store = self.container.state_store
+        self._stopped = False
         self.bus.subscribe("manual.open", lambda _event: self._open_user_manual())
         self._wire_commands()
 
     def start(self) -> None:
+        app = QCoreApplication.instance()
+        if app is not None:
+            # Release global hooks even when the event loop ends without the
+            # Quit command (e.g. Windows session end).
+            app.aboutToQuit.connect(self.stop)
         self.container.drawing.start()
         self.container.capture.start()
         self.container.pinned.start()
@@ -55,25 +66,39 @@ class AppController:
         self.state_store.set_running(True)
 
     def stop(self) -> None:
-        self.container.drawing_shortcuts.stop()
-        self.container.command_mode.stop()
-        self.container.hotkeys.stop()
-        self.container.mouse.stop()
-        self.container.text_input.stop()
-        self.container.drawing_toolbar.stop()
-        self.container.toolbar_position_store.stop()
-        self.container.settings_window.stop()
-        self.container.live_view.stop()
-        self.container.live_zoom.stop()
-        self.container.spotlight.stop()
-        self.container.cursor_lens.stop()
-        self.container.magnifier.stop()
-        self.container.pinned.stop()
-        self.container.capture.stop()
-        self.container.tray.stop()
-        self.container.overlay.close()
+        if self._stopped:
+            return
+        self._stopped = True
+        for name, action in self._shutdown_steps():
+            try:
+                action()
+            except Exception:
+                _LOGGER.exception("Shutdown step %s raised an exception", name)
         self.state_store.set_running(False)
         QCoreApplication.quit()
+
+    def _shutdown_steps(self) -> list[tuple[str, Callable[[], object]]]:
+        c = self.container
+        # Global input hooks go first so they are released even if a later step fails.
+        return [
+            ("drawing_shortcuts", c.drawing_shortcuts.stop),
+            ("command_mode", c.command_mode.stop),
+            ("hotkeys", c.hotkeys.stop),
+            ("mouse", c.mouse.stop),
+            ("text_input", c.text_input.stop),
+            ("drawing_toolbar", c.drawing_toolbar.stop),
+            ("toolbar_position_store", c.toolbar_position_store.stop),
+            ("settings_window", c.settings_window.stop),
+            ("live_view", c.live_view.stop),
+            ("live_zoom", c.live_zoom.stop),
+            ("spotlight", c.spotlight.stop),
+            ("cursor_lens", c.cursor_lens.stop),
+            ("magnifier", c.magnifier.stop),
+            ("pinned", c.pinned.stop),
+            ("capture", c.capture.stop),
+            ("tray", c.tray.stop),
+            ("overlay", c.overlay.close),
+        ]
 
     def _wire_commands(self) -> None:
         self.dispatcher.register(CommandId.QUIT_APPLICATION, self.stop)
